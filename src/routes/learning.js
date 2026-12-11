@@ -38,6 +38,19 @@ routes.post('/define', requireUser, async (c) => {
   } catch (e) { return sendError(c, e, '/api/define'); }
 });
 
+routes.post('/translate', requireUser, async (c) => {
+  let body;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'bad_request' }, 400); }
+  const lines = body?.lines;
+  if (!Array.isArray(lines) || lines.length < 1 || lines.length > 20
+    || !lines.every((l) => typeof l === 'string' && l.trim() && l.length <= 300)) return c.json({ error: 'bad_request' }, 400);
+  try {
+    const { allowed } = await createUsageService(c.env.DB, c.env).checkAndCount(c.get('user').id, 'translate');
+    if (!allowed) return c.json({ error: 'daily_limit' }, 429);
+    return c.json(await learningService.translateLines(lines.map((l) => l.trim())));
+  } catch (e) { return sendError(c, e, '/api/translate'); }
+});
+
 routes.post('/capture/photo', requireUser, async (c) => {
   const upload = await parseUpload(c, 'image');
   if (upload.error) return c.json({ error: upload.error }, upload.status);

@@ -76,6 +76,18 @@ Reglas:
   });
 }
 
+// ── translate ────────────────────────────────────────────────────────
+async function translateLines(lines) {
+  const system = `Traduce cada línea del inglés al español neutro. Responde SOLO un JSON válido: {"es": string[]} con exactamente el mismo número de elementos que líneas recibidas y en el mismo orden. No fusiones ni dividas líneas.`;
+  const user = JSON.stringify({ lines });
+  return withRetry(async () => {
+    const raw = await llmService.generateCompletion([{ role: 'system', content: system }, { role: 'user', content: user }]);
+    const es = raw && raw.es;
+    if (!Array.isArray(es) || es.length !== lines.length || !es.every((x) => typeof x === 'string')) return null;
+    return { es: es.map((x) => x.trim().slice(0, 600)) };
+  });
+}
+
 // ── capture/photo ────────────────────────────────────────────────────
 function findSentence(text, word) {
   const sentences = text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
@@ -181,4 +193,4 @@ async function generateReading({ words, level, topic }) {
   });
 }
 
-module.exports = { define, capturePhoto, generateReading, LlmFailedError, NoTextError, sanitizeDefinition, sanitizeCandidates, sanitizeReading };
+module.exports = { define, translateLines, capturePhoto, generateReading, LlmFailedError, NoTextError, sanitizeDefinition, sanitizeCandidates, sanitizeReading };

@@ -1,5 +1,5 @@
-const DEFAULT_LIMITS = { define: 300, capture: 30, reading: 20 };
-const ENV_NAMES = { define: 'DEFINE_DAILY_LIMIT', capture: 'CAPTURE_DAILY_LIMIT', reading: 'READING_DAILY_LIMIT' };
+const DEFAULT_LIMITS = { define: 300, capture: 30, reading: 20, translate: 400 };
+const ENV_NAMES = { define: 'DEFINE_DAILY_LIMIT', capture: 'CAPTURE_DAILY_LIMIT', reading: 'READING_DAILY_LIMIT', translate: 'TRANSLATE_DAILY_LIMIT' };
 
 export function limitFor(kind, env = {}) {
   const n = parseInt(env[ENV_NAMES[kind]], 10);
