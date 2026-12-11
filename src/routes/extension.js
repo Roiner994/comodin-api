@@ -27,6 +27,8 @@ routes.post('/cards', requireUser, async (c) => {
   const word = typeof body?.word === 'string' ? body.word.trim() : '';
   const sentence = typeof body?.sentence === 'string' ? body.sentence.trim() : '';
   if (!deckId || !word || word.length > 60 || sentence.length > 400) return c.json({ error: 'bad_request' }, 400);
+  const rawUrl = typeof body?.source_url === 'string' ? body.source_url.trim() : '';
+  const sourceUrl = /^https?:\/\//i.test(rawUrl) && rawUrl.length <= 500 ? rawUrl : null;
 
   try {
     const db = c.env.DB;
@@ -53,9 +55,9 @@ routes.post('/cards', requireUser, async (c) => {
 
     const id = crypto.randomUUID();
     await db.prepare(`INSERT INTO cards
-      (id, deck_id, front_word, definition, spanish_meaning, phonetic, examples, status, "interval", ease_factor)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'new', 0, 2.5)`)
-      .bind(id, deckId, def.word, def.definition, def.spanish_meaning, def.phonetic || null, toJson(def.examples)).run();
+      (id, deck_id, front_word, definition, spanish_meaning, phonetic, examples, status, "interval", ease_factor, source_url)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'new', 0, 2.5, ?)`)
+      .bind(id, deckId, def.word, def.definition, def.spanish_meaning, def.phonetic || null, toJson(def.examples), sourceUrl).run();
     const card = await db.prepare('SELECT * FROM cards WHERE id = ?').bind(id).first();
     return c.json({ card: cardFromRow(card) }, 201);
   } catch (e) {
