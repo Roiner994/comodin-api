@@ -22,9 +22,12 @@ async function withRetry(fn) {
       lastErr = new Error('invalid llm output');
     } catch (e) {
       if (e instanceof NoTextError) throw e;
+      // Clave propia invalida o sin cuota: reintentar no sirve (A5-4).
+      if (e && e.code === 'user_key_failed' && e.reason !== 'other') throw e;
       lastErr = e;
     }
   }
+  if (lastErr && lastErr.code === 'user_key_failed') throw lastErr;
   console.error('LLM failed after retry:', lastErr && lastErr.message);
   throw new LlmFailedError(lastErr && lastErr.message);
 }
@@ -55,7 +58,7 @@ function sanitizeDefinition(raw, input) {
   };
 }
 
-async function define({ word, sentence }) {
+async function define({ word, sentence }, llm = llmService) {
   const input = { word: str(word, 60), sentence: str(sentence, 400) };
   const system = `Eres un diccionario inglés-español para hispanohablantes que aprenden inglés. Responde SOLO un JSON válido con esta forma exacta:
 {"word": string, "spanish_meaning": string, "definition": string, "phonetic": string, "part_of_speech": string, "examples": string[]}
@@ -71,8 +74,20 @@ Reglas:
     ? `Palabra o frase: "${input.word}"\nFrase donde aparece: "${input.sentence}"`
     : `Palabra o frase: "${input.word}"`;
   return withRetry(async () => {
-    const raw = await llmService.generateCompletion([{ role: 'system', content: system }, { role: 'user', content: user }]);
+    const raw = await llm.generateCompletion([{ role: 'system', content: system }, { role: 'user', content: user }]);
     return sanitizeDefinition(raw, input);
+  });
+}
+
+// ── translate ────────────────────────────────────────────────────────
+async function translateLines(lines, llm = llmService) {
+  const system = `Traduce cada línea del inglés al español neutro. Responde SOLO un JSON válido: {"es": string[]} con exactamente el mismo número de elementos que líneas recibidas y en el mismo orden. No fusiones ni dividas líneas.`;
+  const user = JSON.stringify({ lines });
+  return withRetry(async () => {
+    const raw = await llm.generateCompletion([{ role: 'system', content: system }, { role: 'user', content: user }]);
+    const es = raw && raw.es;
+    if (!Array.isArray(es) || es.length !== lines.length || !es.every((x) => typeof x === 'string')) return null;
+    return { es: es.map((x) => x.trim().slice(0, 600)) };
   });
 }
 
@@ -106,10 +121,10 @@ function sanitizeCandidates(raw, text, knownWords) {
   return out;
 }
 
-async function capturePhoto({ buffer, mimeType, knownWords = [] }) {
+async function capturePhoto({ buffer, mimeType, knownWords = [] }, llm = llmService) {
   // Paso 1: visión transcribe el texto en inglés.
   const text = await withRetry(async () => {
-    const raw = await llmService.generateVision({
+    const raw = await llm.generateVision({
       prompt: `Transcribe exactamente el texto en inglés que se lee en esta imagen. Une en una sola línea las líneas de un mismo párrafo y separa los párrafos con una línea en blanco. No traduzcas ni agregues nada. Si no hay texto legible en inglés, devuelve una cadena vacía. Responde SOLO un JSON válido: {"text": string}`,
       imageBuffer: buffer,
       mimeType,
@@ -132,7 +147,7 @@ async function capturePhoto({ buffer, mimeType, knownWords = [] }) {
 No repitas palabras.`;
   const user = `Texto:\n"""\n${text.text}\n"""${known.length ? `\n\nYa conocidas (no las incluyas): ${known.join(', ')}` : ''}`;
   const candidates = await withRetry(async () => {
-    const raw = await llmService.generateCompletion([{ role: 'system', content: system }, { role: 'user', content: user }], { jsonMode: true, timeout: 25000 });
+    const raw = await llm.generateCompletion([{ role: 'system', content: system }, { role: 'user', content: user }], { jsonMode: true, timeout: 25000 });
     if (!raw || !Array.isArray(raw.candidates)) return null;
     // Lista vacía es una respuesta válida (todo el texto ya es conocido): la app lo explica.
     return { list: sanitizeCandidates(raw, text.text, knownWords) };
@@ -171,14 +186,14 @@ function sanitizeReading(raw, words) {
   return { title, text, used_words, questions };
 }
 
-async function generateReading({ words, level, topic }) {
+async function generateReading({ words, level, topic }, llm = llmService) {
   const system = `Eres un autor de lecturas graduadas de inglés para hispanohablantes. Escribe un texto natural y coherente, nivel CEFR ${level}, de entre 140 y 190 palabras, en 2 o 3 párrafos separados por una línea en blanco, que use TODAS las palabras dadas si es posible (puedes conjugarlas). Agrega un título corto y 3 preguntas de comprensión en inglés, cada una con exactamente 3 opciones y el índice (0, 1 o 2) de la correcta. Responde SOLO un JSON válido:
 {"title": string, "text": string, "used_words": string[], "questions": [{"question": string, "options": [string, string, string], "answer_index": number}]}`;
   const user = `Nivel: ${level}\nPalabras: ${words.join(', ')}${topic ? `\nTema: ${topic}` : ''}`;
   return withRetry(async () => {
-    const raw = await llmService.generateCompletion([{ role: 'system', content: system }, { role: 'user', content: user }], { jsonMode: true, timeout: 30000 });
+    const raw = await llm.generateCompletion([{ role: 'system', content: system }, { role: 'user', content: user }], { jsonMode: true, timeout: 30000 });
     return sanitizeReading(raw, words);
   });
 }
 
-module.exports = { define, capturePhoto, generateReading, LlmFailedError, NoTextError, sanitizeDefinition, sanitizeCandidates, sanitizeReading };
+module.exports = { define, translateLines, capturePhoto, generateReading, LlmFailedError, NoTextError, sanitizeDefinition, sanitizeCandidates, sanitizeReading };

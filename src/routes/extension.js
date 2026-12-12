@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import learningService from '../../api/services/learningService.js';
 import { cardFromRow, toJson } from '../db/rows.js';
 import { requireUser } from '../middleware/requireUser.js';
-import { createUsageService } from '../services/usage.js';
+import { sendAiError } from '../services/ai/gateway.js';
+import { aiDefine } from '../services/ai/tasks.js';
 
 const routes = new Hono();
 
@@ -27,6 +28,8 @@ routes.post('/cards', requireUser, async (c) => {
   const word = typeof body?.word === 'string' ? body.word.trim() : '';
   const sentence = typeof body?.sentence === 'string' ? body.sentence.trim() : '';
   if (!deckId || !word || word.length > 60 || sentence.length > 400) return c.json({ error: 'bad_request' }, 400);
+  const rawUrl = typeof body?.source_url === 'string' ? body.source_url.trim() : '';
+  const sourceUrl = /^https?:\/\//i.test(rawUrl) && rawUrl.length <= 500 ? rawUrl : null;
 
   try {
     const db = c.env.DB;
@@ -42,9 +45,7 @@ routes.post('/cards', requireUser, async (c) => {
       ? learningService.sanitizeDefinition(body.definition, { word, sentence })
       : null;
     if (!def) {
-      const { allowed } = await createUsageService(db, c.env).checkAndCount(userId, 'define');
-      if (!allowed) return c.json({ error: 'daily_limit' }, 429);
-      def = await learningService.define({ word, sentence });
+      def = await aiDefine(c, { word, sentence });
     }
     if (def.word.toLowerCase() !== word.toLowerCase()) {
       dup = await findDup(def.word);
@@ -53,15 +54,13 @@ routes.post('/cards', requireUser, async (c) => {
 
     const id = crypto.randomUUID();
     await db.prepare(`INSERT INTO cards
-      (id, deck_id, front_word, definition, spanish_meaning, phonetic, examples, status, "interval", ease_factor)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'new', 0, 2.5)`)
-      .bind(id, deckId, def.word, def.definition, def.spanish_meaning, def.phonetic || null, toJson(def.examples)).run();
+      (id, deck_id, front_word, definition, spanish_meaning, phonetic, examples, status, "interval", ease_factor, source_url)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'new', 0, 2.5, ?)`)
+      .bind(id, deckId, def.word, def.definition, def.spanish_meaning, def.phonetic || null, toJson(def.examples), sourceUrl).run();
     const card = await db.prepare('SELECT * FROM cards WHERE id = ?').bind(id).first();
     return c.json({ card: cardFromRow(card) }, 201);
   } catch (e) {
-    if (e instanceof learningService.LlmFailedError) return c.json({ error: 'llm_failed' }, 502);
-    console.error('Error in /api/cards:', e.message);
-    return c.json({ error: 'internal_error' }, 500);
+    return sendAiError(c, e, '/api/cards');
   }
 });
 

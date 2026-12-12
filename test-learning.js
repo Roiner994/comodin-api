@@ -4,7 +4,24 @@ const fs = require('fs');
 const L = require('./test-lib');
 const PHOTO = process.env.PHOTO_PATH || require('path').join(__dirname, 'test/fixtures/ocr-test.jpg');
 
+
+// translate (servicio con LLM simulado): largo distinto → LlmFailedError (la ruta lo responde 502)
+async function translateUnit() {
+  const llm = require('./api/services/llmService');
+  const svc = require('./api/services/learningService');
+  const orig = llm.generateCompletion;
+  try {
+    llm.generateCompletion = async () => ({ es: ['uno', 'dos'] });
+    const ok = await svc.translateLines(['one', 'two']);
+    L.check('D0b-1 translateLines devuelve es[] del mismo largo', JSON.stringify(ok) === JSON.stringify({ es: ['uno', 'dos'] }));
+    llm.generateCompletion = async () => ({ es: ['uno'] });
+    let err; try { await svc.translateLines(['one', 'two']); } catch (e) { err = e; }
+    L.check('D0b-2 largo distinto → LlmFailedError (502)', err instanceof svc.LlmFailedError);
+  } finally { llm.generateCompletion = orig; }
+}
+
 (async () => {
+  await translateUnit();
   const user = await L.createTempUser();
   const token = await L.login(user.email, user.password);
   const photo = fs.readFileSync(PHOTO);
@@ -24,6 +41,14 @@ const PHOTO = process.env.PHOTO_PATH || require('path').join(__dirname, 'test/fi
     L.check('C1-2b define devuelve la forma base («booked» → book)', d2.status === 200 && d2.body.word.toLowerCase() === 'book', `${d2.ms}ms ${d2.body.word}`);
     const d3 = await L.api('/api/define', { token, json: { word: '' } });
     L.check('C1-2c define sin palabra → 400 bad_request', d3.status === 400 && d3.body.error === 'bad_request');
+
+    // D0b translate: validación (400) y sin sesión (401)
+    const tr0 = await L.api('/api/translate', { json: { lines: ['hello'] } });
+    const trBad = await Promise.all([{}, { lines: [] }, { lines: 'hi' }, { lines: [''] }, { lines: [1] }, { lines: Array(21).fill('a') }, { lines: ['x'.repeat(301)] }]
+      .map((j) => L.api('/api/translate', { token, json: j })));
+    L.check('D0b-3 translate sin sesión → 401; cuerpos inválidos → 400 bad_request', tr0.status === 401 && trBad.every((r) => r.status === 400 && r.body.error === 'bad_request'), trBad.map((r) => r.status).join(','));
+    const tr = await L.api('/api/translate', { token, json: { lines: ['Good morning.', 'How are you?'] } });
+    L.check('D0b-4 translate real → es[] de 2 textos', tr.status === 200 && tr.body.es?.length === 2 && tr.body.es.every((x) => typeof x === 'string' && x), `${tr.status} ${tr.ms}ms ${JSON.stringify(tr.body)}`);
 
     // C1-3 foto con texto
     const p = await L.api('/api/capture/photo', { token, form: L.imageForm(photo, 'image/jpeg', 'ocr.jpg', { known_words: JSON.stringify(['Trim', 'POLISH']) }) });

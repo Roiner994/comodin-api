@@ -5,6 +5,7 @@ import extension from './routes/extension.js';
 import learning from './routes/learning.js';
 import community from './routes/community.js';
 import legacy from './routes/legacy.js';
+import ai from './routes/ai.js';
 import data from './routes/data.js';
 import media from './routes/media.js';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
@@ -13,7 +14,7 @@ import { createAuth } from './auth.js';
 const app = new Hono();
 app.use('/api/*', (c, next) => cors({
   origin: (origin) => (c.env.APP_ORIGINS || '').split(',').map((item) => item.trim()).includes(origin) ? origin : null,
-  credentials: true, exposeHeaders: ['set-auth-token'], allowHeaders: ['Content-Type', 'Authorization'],
+  credentials: true, exposeHeaders: ['set-auth-token'], allowHeaders: ['Content-Type', 'Authorization', 'X-AI-Provider', 'X-AI-Key'],
 })(c, next));
 app.route('/api/extension', extensionAuth);
 app.route('/api', learning);
@@ -21,6 +22,7 @@ app.route('/api', extension);
 app.route('/api/community', community);
 app.route('/api/data', data);
 app.route('/api/media', media);
+app.route('/api', ai);
 app.route('/api', legacy);
 app.on(['GET', 'POST'], '/api/auth/*', (c) => createAuth(c.env).handler(c.req.raw));
 
