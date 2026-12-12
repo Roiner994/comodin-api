@@ -1,5 +1,6 @@
 // Ayudas comunes de test-learning.js y test-extension.js (no es un test).
 const zlib = require('zlib');
+const fs = require('fs');
 const { spawn } = require('child_process');
 
 const API = process.env.API_URL || 'http://127.0.0.1:3056';
@@ -58,12 +59,12 @@ function blankPng(w = 200, h = 200) {
 }
 
 // Levanta otra instancia de la API con variables extra (p. ej. tope en 1).
-async function startApi(port, vars = {}) {
-  const args = ['wrangler', 'dev', '--port', String(port), '--persist-to', '.wrangler/state'];
+async function startApi(port, vars = {}, { args: extraArgs = [], logFile } = {}) {
+  const args = ['wrangler', 'dev', '--port', String(port), '--persist-to', '.wrangler/state', ...extraArgs];
   const authVars = { BETTER_AUTH_SECRET: 'local-dev-only-not-a-secret', BETTER_AUTH_URL: `http://localhost:${port}`, APP_ORIGINS: 'http://localhost:8083', ...vars };
   for (const [key, value] of Object.entries(authVars)) args.push('--var', `${key}:${value}`);
   if (process.env.TEST_WRANGLER_ENV_FILE) args.push('--env-file', process.env.TEST_WRANGLER_ENV_FILE);
-  const child = spawn('npx', ['--no-install', ...args], { cwd: __dirname, env: process.env, stdio: 'ignore', detached: true });
+  const child = spawn('npx', ['--no-install', ...args], { cwd: __dirname, env: process.env, stdio: logFile ? ['ignore', fs.openSync(logFile, 'w'), fs.openSync(logFile, 'a')] : 'ignore', detached: true });
   child.kill = (signal = 'SIGTERM') => { try { process.kill(-child.pid, signal); return true; } catch { return false; } };
   for (let i = 0; i < 240; i++) {
     if (child.exitCode !== null) throw new Error(`wrangler terminó: ${child.exitCode}`);
