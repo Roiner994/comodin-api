@@ -22,9 +22,12 @@ async function withRetry(fn) {
       lastErr = new Error('invalid llm output');
     } catch (e) {
       if (e instanceof NoTextError) throw e;
+      // Clave propia invalida o sin cuota: reintentar no sirve (A5-4).
+      if (e && e.code === 'user_key_failed' && e.reason !== 'other') throw e;
       lastErr = e;
     }
   }
+  if (lastErr && lastErr.code === 'user_key_failed') throw lastErr;
   console.error('LLM failed after retry:', lastErr && lastErr.message);
   throw new LlmFailedError(lastErr && lastErr.message);
 }

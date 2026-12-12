@@ -24,8 +24,8 @@ async function createTempUser() {
 }
 const deleteUser = async () => {};
 
-async function api(path, { token, method = 'POST', json, form, base = API } = {}) {
-  const headers = { Origin: 'http://localhost:8083' };
+async function api(path, { token, method = 'POST', json, form, base = API, headers: extra = {} } = {}) {
+  const headers = { Origin: 'http://localhost:8083', ...extra };
   if (token) headers.Authorization = `Bearer ${token}`;
   let body;
   if (json !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(json); }

@@ -1,19 +1,33 @@
 import { Hono } from 'hono';
 import { requireUser } from '../middleware/requireUser.js';
 import { createUsageService } from '../services/usage.js';
+import { createCreditsService } from '../services/credits.js';
+import { readUserKey } from '../services/ai/userKey.js';
+import { sendAiError } from '../services/ai/gateway.js';
+import llmService from '../../api/services/llmService.js';
 
 const routes = new Hono();
 
 // Contrato: { usage: {define|translate|capture|reading|pronunciation: {used, limit}}, credits, mcp_url }.
-// E2: `credits` pasa a ser el saldo real.
 routes.get('/ai/status', requireUser, async (c) => {
   try {
-    const usage = await createUsageService(c.env.DB, c.env).today(c.get('user').id);
-    return c.json({ usage, credits: 0, mcp_url: `${new URL(c.req.url).origin}/mcp` });
+    const id = c.get('user').id;
+    const [usage, credits] = await Promise.all([createUsageService(c.env.DB, c.env).today(id), createCreditsService(c.env.DB).balance(id)]);
+    return c.json({ usage, credits, mcp_url: `${new URL(c.req.url).origin}/mcp` });
   } catch (e) {
     console.error('Error in /api/ai/status:', e.message);
     return c.json({ error: 'internal_error' }, 500);
   }
+});
+
+// Comprueba la clave propia (cabeceras X-AI-Provider y X-AI-Key) sin gastar tokens. Sin cabeceras: 400.
+routes.post('/ai/check-key', requireUser, async (c) => {
+  try {
+    const userKey = readUserKey(c);
+    if (!userKey) return c.json({ error: 'bad_request' }, 400);
+    await llmService.checkKey(c.env, userKey);
+    return c.json({ ok: true });
+  } catch (e) { return sendAiError(c, e, '/api/ai/check-key'); }
 });
 
 export default routes;

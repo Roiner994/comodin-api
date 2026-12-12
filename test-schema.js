@@ -27,7 +27,9 @@ const expected = {
   ai_usage: 'id user_id kind created_at',
   readings: 'id user_id deck_id source level title body words questions created_at',
   game_results: 'id user_id deck_id game score total duration_ms created_at',
-  ai_cache: 'kind cache_key value source created_at',
+  ai_cache: 'kind cache_key value source created_at provider model',
+  ai_credits: 'user_id balance updated_at',
+  ai_credit_ledger: 'id user_id delta reason kind note created_at',
   ai_provider_daily: 'day provider kind ok fail tokens_in tokens_out',
   ai_daily_usage: 'user_id day kind count',
 };

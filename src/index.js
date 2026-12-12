@@ -14,7 +14,7 @@ import { createAuth } from './auth.js';
 const app = new Hono();
 app.use('/api/*', (c, next) => cors({
   origin: (origin) => (c.env.APP_ORIGINS || '').split(',').map((item) => item.trim()).includes(origin) ? origin : null,
-  credentials: true, exposeHeaders: ['set-auth-token'], allowHeaders: ['Content-Type', 'Authorization'],
+  credentials: true, exposeHeaders: ['set-auth-token'], allowHeaders: ['Content-Type', 'Authorization', 'X-AI-Provider', 'X-AI-Key'],
 })(c, next));
 app.route('/api/extension', extensionAuth);
 app.route('/api', learning);

@@ -16,10 +16,12 @@ export async function getMany(db, kind, keys) {
 }
 
 // entries: [[key, value]]. INSERT OR IGNORE: lo primero guardado manda y no se reescribe.
-export async function putMany(db, kind, entries, source = 'user') {
+// meta: { provider, model } de quien genero la entrada (para regenerar despues las de respaldos de menor calidad).
+export async function putMany(db, kind, entries, source = 'user', meta = {}) {
   if (!entries.length) return;
-  const stmt = db.prepare('INSERT OR IGNORE INTO ai_cache (kind, cache_key, value, source) VALUES (?, ?, ?, ?)');
+  const provider = meta.provider ?? null, model = meta.model ?? null;
+  const stmt = db.prepare('INSERT OR IGNORE INTO ai_cache (kind, cache_key, value, source, provider, model) VALUES (?, ?, ?, ?, ?, ?)');
   for (let i = 0; i < entries.length; i += 50) {
-    await db.batch(entries.slice(i, i + 50).map(([key, value]) => stmt.bind(kind, key, JSON.stringify(value), source)));
+    await db.batch(entries.slice(i, i + 50).map(([key, value]) => stmt.bind(kind, key, JSON.stringify(value), source, provider, model)));
   }
 }

@@ -2,7 +2,7 @@
 // Gemini y Workers AI (POST /workers-ai/run/<modelo>). Se controla con /__mock/*.
 const http = require('node:http');
 
-const state = { fail: {}, bad: [], calls: [], whisperText: 'Could you recommend a good place to eat' };
+const state = { fail: {}, bad: [], invalidKeys: [], quotaKeys: [], calls: [], whisperText: 'Could you recommend a good place to eat' };
 
 const WORDS150 = Array.from({ length: 150 }, (_, i) => `word${i}`).join(' ');
 
@@ -51,8 +51,8 @@ const server = http.createServer(async (req, res) => {
   const ctype = req.headers['content-type'] || '';
   const body = /json/.test(ctype) && raw.length ? JSON.parse(raw.toString()) : null;
 
-  if (path === '/__mock/reset') { state.fail = {}; state.bad = []; state.calls = []; state.whisperText = 'Could you recommend a good place to eat'; return json(res, 200, { ok: true }); }
-  if (path === '/__mock/config') { Object.assign(state, { fail: body.fail ?? state.fail, bad: (body.bad ?? state.bad).map((w) => w.toLowerCase()), whisperText: body.whisperText ?? state.whisperText }); return json(res, 200, { ok: true }); }
+  if (path === '/__mock/reset') { state.fail = {}; state.bad = []; state.invalidKeys = []; state.quotaKeys = []; state.calls = []; state.whisperText = 'Could you recommend a good place to eat'; return json(res, 200, { ok: true }); }
+  if (path === '/__mock/config') { Object.assign(state, { fail: body.fail ?? state.fail, bad: (body.bad ?? state.bad).map((w) => w.toLowerCase()), whisperText: body.whisperText ?? state.whisperText, invalidKeys: body.invalidKeys ?? state.invalidKeys, quotaKeys: body.quotaKeys ?? state.quotaKeys }); return json(res, 200, { ok: true }); }
   if (path === '/__mock/calls') return json(res, 200, { calls: state.calls });
 
   const m = path.match(/^\/(groq|openrouter|together|gemini|workers-ai)\//);
@@ -60,9 +60,27 @@ const server = http.createServer(async (req, res) => {
   const provider = m[1] === 'workers-ai' ? 'workers_ai' : m[1];
   const record = (route, extra = {}) => state.calls.push({ provider, route, path, key: req.headers.authorization || req.headers['x-goog-api-key'] || null, url: req.url, body, ...extra });
 
+  // Claves de usuario: invalidas (401 / 400 API_KEY_INVALID de Gemini) o sin cuota (429)
+  const sentKey = (req.headers.authorization || '').replace(/^Bearer /, '') || req.headers['x-goog-api-key'] || '';
+  const keyProblem = () => {
+    if (state.invalidKeys.includes(sentKey)) return provider === 'gemini' ? [400, { error: { status: 'INVALID_ARGUMENT', message: 'API key not valid.', details: [{ reason: 'API_KEY_INVALID' }] } }] : [401, { error: { message: 'Invalid API Key', code: 'invalid_api_key' } }];
+    if (state.quotaKeys.includes(sentKey)) return [429, { error: { message: 'quota exceeded' } }];
+    return null;
+  };
+
+  // Comprobacion de clave (lista de modelos, no gasta tokens)
+  if (req.method === 'GET' && /\/models$/.test(path)) {
+    record('models');
+    const problem = keyProblem();
+    if (problem) return json(res, problem[0], problem[1]);
+    return json(res, 200, { data: [], models: [] });
+  }
+
   // Whisper
   if (/\/audio\/transcriptions$/.test(path) || /whisper/.test(path)) {
     record('audio');
+    const problem = keyProblem();
+    if (problem) return json(res, problem[0], problem[1]);
     const status = failFor(provider, 'audio');
     if (status) return json(res, status, { error: 'mock failure' });
     const result = { text: ` ${state.whisperText}`, segments: [{ text: ` ${state.whisperText}`, no_speech_prob: 0.01 }], duration: 3 };
@@ -82,6 +100,8 @@ const server = http.createServer(async (req, res) => {
   }
   const route = vision ? 'vision' : 'text';
   record(route, { system: system.slice(0, 60) });
+  const problem = keyProblem();
+  if (problem) return json(res, problem[0], problem[1]);
   const status = failFor(provider, route);
   if (status) return json(res, status, { error: 'mock failure' });
   let out = respond(system, user, { prompt });

@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import pronunciationService from '../../api/services/pronunciationService.js';
 import { requireUser, optionalUser } from '../middleware/requireUser.js';
-import { sendAiError } from '../services/ai/gateway.js';
+import { sendAiError, isAiError } from '../services/ai/gateway.js';
 import { aiLegacy, aiPronounce, aiTip } from '../services/ai/tasks.js';
 import { parseUpload } from '../lib/upload.js';
 
@@ -39,7 +39,7 @@ routes.post('/generate', optionalUser, async (c) => {
 
     return c.json(flashcardData);
   } catch (error) {
-    if (error.kind) return sendAiError(c, error, '/api/generate');
+    if (isAiError(error)) return sendAiError(c, error, '/api/generate');
     console.error('Error in /api/generate:', error.message);
     return c.json({ 
       error: 'Failed to generate flashcard', 
@@ -78,7 +78,7 @@ routes.post('/challenge', optionalUser, async (c) => {
 
     return c.json(resultData);
   } catch (error) {
-    if (error.kind) return sendAiError(c, error, '/api/challenge');
+    if (isAiError(error)) return sendAiError(c, error, '/api/challenge');
     console.error('Error in /api/challenge:', error.message);
     return c.json({ 
       error: 'Failed to evaluate challenge', 
@@ -119,7 +119,7 @@ routes.post('/pronunciation', requireUser, async (c) => {
     } catch (e) { console.error('Error saving pronunciation attempt:', e.message); }
     return c.json({ transcript, score, words, tip });
   } catch (error) {
-    if (error.kind) return sendAiError(c, error, '/api/pronunciation');
+    if (isAiError(error)) return sendAiError(c, error, '/api/pronunciation');
     console.error('Error in /api/pronunciation:', error.message);
     return c.json({ error: 'Failed to evaluate pronunciation', details: error.message }, 500);
   }

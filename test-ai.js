@@ -2,7 +2,8 @@
 const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
+const os = require('os');
 process.env.API_URL = 'http://127.0.0.1:3058';
 const L = require('./test-lib');
 const mock = require('./test/mock-ai');
@@ -14,6 +15,14 @@ function sql(query) {
   const db = process.env.TEST_D1_PATH || path.join(dbDir, fs.readdirSync(dbDir).find((f) => f.endsWith('.sqlite') && f !== 'metadata.sqlite'));
   execFileSync('python3', ['-c', 'import sqlite3,sys\nc=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()', db, query]);
 }
+const dbFile = () => process.env.TEST_D1_PATH || path.join(dbDir, fs.readdirSync(dbDir).find((f) => f.endsWith('.sqlite') && f !== 'metadata.sqlite'));
+function rows(query) {
+  return JSON.parse(execFileSync('python3', ['-c', 'import sqlite3,sys,json\nc=sqlite3.connect(sys.argv[1]); c.row_factory=sqlite3.Row\nprint(json.dumps([dict(r) for r in c.execute(sys.argv[2])]))', dbFile(), query], { encoding: 'utf8' }));
+}
+const balanceOf = (userId) => rows(`SELECT COALESCE((SELECT balance FROM ai_credits WHERE user_id='${userId}'),0) AS b`)[0].b;
+const ledgerOf = (userId) => rows(`SELECT delta, reason, kind, note, created_at FROM ai_credit_ledger WHERE user_id='${userId}' ORDER BY rowid`);
+const grantSql = (userId, n) => sql(`INSERT INTO ai_credits (user_id, balance) VALUES ('${userId}', ${n}) ON CONFLICT (user_id) DO UPDATE SET balance = balance + ${n}`);
+const grantCli = (args) => spawnSync('node', ['scripts/grant-credits.mjs', ...args], { cwd: __dirname, encoding: 'utf8', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
 const mockCall = async (p, json) => (await fetch(`${MOCK}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(json || {}) })).json();
 const reset = () => mockCall('/__mock/reset');
 const config = (c) => mockCall('/__mock/config', c);
@@ -46,10 +55,11 @@ async function unit() {
   await unit();
   process.env.TEST_WRANGLER_ENV_FILE = '/dev/null';
   await mock.start(3099);
+  const LOG = path.join(os.tmpdir(), `flashcardia-ai-test-${process.pid}.log`);
   const child = await L.startApi(PORT, {
     AI_MOCK_URL: MOCK, GROQ_API_KEY: 'srv-groq', OPENROUTER_API_KEY: 'srv-or', GEMINI_API_KEY: 'srv-gem', TOGETHER_API_KEY: 'srv-tg',
     DEFINE_DAILY_LIMIT: '3', TRANSLATE_DAILY_LIMIT: '3', PRONUNCIATION_DAILY_LIMIT: '1', CAPTURE_DAILY_LIMIT: '3', READING_DAILY_LIMIT: '3', ANON_DAILY_LIMIT: '2',
-  });
+  }, { logFile: LOG });
   try {
     const baseline = report();
     const A = await newUser(), B = await newUser();
@@ -199,6 +209,222 @@ async function unit() {
     const ch = await a('/api/challenge', { token: A.token, json: { word: 'house', phrase: 'my house' } });
     L.check('/api/challenge: misma forma', ch.status === 200 && ch.body.score === 8 && 'feedback' in ch.body && 'improved_phrase' in ch.body);
     sql("DELETE FROM ai_provider_daily WHERE provider = 'anon_gate'");
+
+    // ───────── E2: A4 créditos ─────────
+    const CREDIT = await import('./src/services/credits.js');
+    L.check('A4-2 costos por tipo: definir 1, traducir 1, pronunciar 1, lectura 3, foto 3', JSON.stringify(CREDIT.CREDIT_COST) === JSON.stringify({ define: 1, translate: 1, pronunciation: 1, reading: 3, capture: 3 }));
+
+    const E = await newUser();
+    const sE = await status(E.token);
+    L.check('A4-1 usuario nuevo: saldo 0', sE.credits === 0 && balanceOf(E.id) === 0, JSON.stringify(sE.credits));
+
+    // A4-5: script, modo de prueba y errores
+    const dry = grantCli(['--email', E.email, '--amount', '10', '--json']);
+    const dryOut = JSON.parse(dry.stdout || '{}');
+    L.check('A4-5 sin --apply no escribe: saldo y registro intactos, dice el saldo que quedaría', dry.status === 0 && dryOut.applied === false && dryOut.before === 0 && dryOut.after === 10 && balanceOf(E.id) === 0 && ledgerOf(E.id).length === 0, dry.stdout + dry.stderr);
+    const nouser = grantCli(['--email', 'nadie-existe@flashcardia.test', '--amount', '5', '--apply']);
+    L.check('A4-5 correo inexistente: sale con código 1 sin escribir', nouser.status === 1, `${nouser.status}`);
+    const badAmount = grantCli(['--email', E.email, '--amount', '-3', '--apply']);
+    L.check('A4-5 monto inválido: sale con código 1', badAmount.status === 1);
+
+    // A4-2: superar el límite con saldo descuenta según el tipo
+    for (let i = 0; i < 3; i++) await define(E.token, word());        // define: 3/3
+    for (let i = 0; i < 3; i++) await a('/api/translate', { token: E.token, json: { lines: [`line ${P} ${i} e`] } }); // translate 3/3
+    for (let i = 0; i < 3; i++) await a('/api/reading/generate', { token: E.token, json: { words: ['house'], level: 'B1' } }); // reading 3/3
+    await a('/api/pronunciation', { token: E.token, form: audioForm() }); // pronunciation 1/1
+    const gr = grantCli(['--email', E.email, '--amount', '10', '--note', 'prueba E2', '--apply', '--json']);
+    const gOut = JSON.parse(gr.stdout || '{}');
+    L.check('A4-5 con --apply otorga: saldo 10 y movimiento «grant» con nota', gr.status === 0 && gOut.applied && gOut.after === 10 && balanceOf(E.id) === 10 && ledgerOf(E.id)[0]?.reason === 'grant' && ledgerOf(E.id)[0].note === 'prueba E2', gr.stdout + gr.stderr);
+    const eWord = word();
+    const e1 = await define(E.token, eWord);
+    const e2 = await a('/api/translate', { token: E.token, json: { lines: [`line ${P} nueva e`] } });
+    const e3 = await a('/api/pronunciation', { token: E.token, form: audioForm() });
+    const e4 = await a('/api/reading/generate', { token: E.token, json: { words: ['house'], level: 'B1' } });
+    const sE2 = await status(E.token);
+    L.check('A4-2 sobre el límite con saldo: definir, traducir, pronunciar y lectura responden 200', [e1, e2, e3, e4].every((r) => r.status === 200), [e1, e2, e3, e4].map((r) => r.status).join());
+    L.check('A4-2 descuenta 1+1+1+3 = 6 (saldo 4) y el contador del día no sube del límite', sE2.credits === 4 && sE2.usage.define.used === 3 && sE2.usage.reading.used === 3 && sE2.usage.pronunciation.used === 1, JSON.stringify(sE2));
+    const photoE = await a('/api/capture/photo', { token: E.token, form: L.imageForm(fs.readFileSync(path.join(__dirname, 'test/fixtures/ocr-test.jpg')), 'image/jpeg', 'a.jpg') });
+    // la foto aún tenía cupo (3): no descuenta
+    L.check('A4-2 mientras hay cupo del día no se tocan los créditos', photoE.status === 200 && balanceOf(E.id) === 4);
+    const caches = await define(E.token, eWord);
+    await define(E.token, eWord.toUpperCase());
+    L.check('A4-2 lo servido desde lo guardado no gasta créditos', caches.status === 200 && balanceOf(E.id) === 4);
+
+    // A4-4: registro de movimientos
+    const led = ledgerOf(E.id);
+    const spends = led.filter((l) => l.reason === 'spend');
+    L.check('A4-4 registro: grant +10 y spend -1 define, -1 translate, -1 pronunciation, -3 reading, todos con fecha',
+      led[0].delta === 10 && spends.map((l) => `${l.kind}:${l.delta}`).sort().join() === 'define:-1,pronunciation:-1,reading:-3,translate:-1' && led.every((l) => /^\d{4}-\d\d-\d\dT/.test(l.created_at)), JSON.stringify(led.map((l) => [l.reason, l.kind, l.delta])));
+
+    // A4-3: sin saldo → 429 del contrato
+    const F = await newUser();
+    for (let i = 0; i < 3; i++) await define(F.token, word());
+    grantSql(F.id, 1);
+    const f1 = await define(F.token, word());
+    const f2 = await define(F.token, word());
+    L.check('A4-3 saldo agotado: 429 {error:daily_limit, kind, credits:0}', f1.status === 200 && f2.status === 429 && JSON.stringify(f2.body) === JSON.stringify({ error: 'daily_limit', kind: 'define', credits: 0 }), JSON.stringify(f2.body));
+    grantSql(F.id, 2);
+    for (let i = 0; i < 3; i++) await a('/api/reading/generate', { token: F.token, json: { words: ['house'], level: 'B1' } });
+    const f3 = await a('/api/reading/generate', { token: F.token, json: { words: ['house'], level: 'B1' } });
+    L.check('A4-3 saldo que no alcanza (2 de 3): 429 con el saldo real y no se descuenta', f3.status === 429 && f3.body.credits === 2 && balanceOf(F.id) === 2, JSON.stringify(f3.body));
+
+    // A4-6: forma del estado
+    const sF = await status(F.token);
+    L.check('A4-6 GET /api/ai/status: forma del contrato con credits real', ['define', 'translate', 'capture', 'reading', 'pronunciation'].every((k) => Number.isInteger(sF.usage[k]?.used) && Number.isInteger(sF.usage[k]?.limit)) && sF.credits === 2 && sF.mcp_url === `${base}/mcp` && Object.keys(sF).sort().join() === 'credits,mcp_url,usage', JSON.stringify(sF));
+
+    // Sin carreras: saldo 1, límite agotado, 5 pedidos distintos a la vez
+    await reset();
+    const G = await newUser();
+    for (let i = 0; i < 3; i++) await define(G.token, word());
+    grantSql(G.id, 1);
+    const race = await Promise.all(Array.from({ length: 5 }, () => define(G.token, word())));
+    L.check('sin carreras: saldo 1 y 5 pedidos a la vez → exactamente un 200, cuatro 429, saldo 0 y un solo «spend»',
+      race.filter((r) => r.status === 200).length === 1 && race.filter((r) => r.status === 429).length === 4 && balanceOf(G.id) === 0 && ledgerOf(G.id).filter((l) => l.reason === 'spend').length === 1, race.map((r) => r.status).join());
+
+    // Devolución: la cadena falla estando en créditos
+    await reset(); await config({ fail: { groq: 500, workers_ai: 500, openrouter: 500, gemini: 500, together: 500 } });
+    const H = await newUser();
+    for (let i = 0; i < 3; i++) await define(H.token, word()).catch(() => {}); // fallan y devuelven el uso
+    await config({ fail: {} });
+    for (let i = 0; i < 3; i++) await define(H.token, word());
+    grantSql(H.id, 2);
+    await config({ fail: { groq: 500, workers_ai: 500, openrouter: 500, gemini: 500, together: 500 } });
+    const h1 = await define(H.token, word());
+    const ledH = ledgerOf(H.id);
+    L.check('devolución: la cadena falla con créditos → 502, saldo vuelve a 2 y quedan «spend» y «refund»', h1.status === 502 && balanceOf(H.id) === 2 && ledH.map((l) => `${l.reason}:${l.delta}`).join() === 'spend:-1,refund:1', `${h1.status} ${ledH.map((l) => l.reason)}`);
+
+    // ───────── E2: A5 clave propia ─────────
+    const UKEY = `ukey-groq-${randomUUID()}`, GKEY = `ukey-gem-${randomUUID()}`;
+    const hg = (key = UKEY) => ({ 'X-AI-Provider': 'groq', 'X-AI-Key': key });
+    const hm = (key = GKEY) => ({ 'X-AI-Provider': 'gemini', 'X-AI-Key': key });
+    const keysOf = (cs) => [...new Set(cs.map((x) => x.key))];
+
+    // A5-1: Groq con clave propia: las cinco tareas
+    await reset();
+    const K = await newUser();
+    const target = fs.readFileSync(path.join(__dirname, 'test/fixtures/ocr-test.jpg'));
+    const k = [
+      await a('/api/define', { token: K.token, headers: hg(), json: { word: word() } }),
+      await a('/api/translate', { token: K.token, headers: hg(), json: { lines: [`user key ${P}`] } }),
+      await a('/api/reading/generate', { token: K.token, headers: hg(), json: { words: ['house'], level: 'B1' } }),
+      await a('/api/capture/photo', { token: K.token, headers: hg(), form: L.imageForm(target, 'image/jpeg', 'a.jpg') }),
+      await a('/api/pronunciation', { token: K.token, headers: hg(), form: audioForm() }),
+    ];
+    const kc = await calls();
+    L.check('A5-1 Groq propia: definir, traducir, lectura, foto y pronunciar responden 200', k.every((r) => r.status === 200), k.map((r) => r.status).join());
+    L.check('A5-1 todas las llamadas al proveedor llevan la clave del usuario y ninguna la del servidor', kc.length >= 5 && keysOf(kc).join() === `Bearer ${UKEY}` && kc.every((x) => x.provider === 'groq') && ['text', 'vision', 'audio'].every((r) => kc.some((x) => x.route === r)), JSON.stringify(keysOf(kc)));
+
+    // A5-3: no cuentan límite ni créditos (con el límite de definir ya agotado y saldo)
+    const K2 = await newUser();
+    for (let i = 0; i < 3; i++) await define(K2.token, word());
+    grantSql(K2.id, 5);
+    const own = [];
+    for (let i = 0; i < 3; i++) own.push(await a('/api/define', { token: K2.token, headers: hg(), json: { word: word() } }));
+    const sK2 = await status(K2.token);
+    L.check('A5-3 con el límite agotado: tres definiciones con clave propia → 200, uso y saldo sin cambios', own.every((r) => r.status === 200) && sK2.usage.define.used === 3 && sK2.credits === 5 && balanceOf(K2.id) === 5 && ledgerOf(K2.id).length === 0, JSON.stringify(sK2));
+    const sK = await status(K.token);
+    L.check('A5-3 las cinco tareas con clave propia no subieron el uso', Object.values(sK.usage).every((u) => u.used === 0), JSON.stringify(sK.usage));
+
+    // A5-2: Gemini propia: texto y foto por Gemini; pronunciación por el camino normal
+    await reset();
+    const M = await newUser();
+    const m = [
+      await a('/api/define', { token: M.token, headers: hm(), json: { word: word() } }),
+      await a('/api/translate', { token: M.token, headers: hm(), json: { lines: [`gem key ${P}`] } }),
+      await a('/api/reading/generate', { token: M.token, headers: hm(), json: { words: ['house'], level: 'B1' } }),
+      await a('/api/capture/photo', { token: M.token, headers: hm(), form: L.imageForm(target, 'image/jpeg', 'a.jpg') }),
+    ];
+    const mc = await calls();
+    L.check('A5-2 Gemini propia: definir, traducir, lectura y foto → 200 solo por Gemini con la clave del usuario', m.every((r) => r.status === 200) && mc.every((x) => x.provider === 'gemini' && x.key === GKEY) && mc.some((x) => x.route === 'vision'), m.map((r) => r.status).join() + JSON.stringify(keysOf(mc)));
+    await reset();
+    const mp = await a('/api/pronunciation', { token: M.token, headers: hm(), form: audioForm() });
+    const mpc = await calls();
+    const sM = await status(M.token);
+    L.check('A5-2 pronunciación con clave de Gemini va por el camino normal (clave del servidor, cuenta uso)', mp.status === 200 && mpc.length >= 1 && mpc.every((x) => x.key === 'Bearer srv-groq' && x.provider === 'groq') && sM.usage.pronunciation.used === 1, `${mp.status} ${JSON.stringify(keysOf(mpc))}`);
+
+    // Guardado compartido con proveedor y modelo
+    const wSrv = word();
+    await reset(); await define(M.token, wSrv);
+    const wSrv2 = word();
+    await reset(); await config({ fail: { groq: 500 } }); await define(M.token, wSrv2);
+    const wKey = word();
+    await reset(); await a('/api/define', { token: M.token, headers: hg(), json: { word: wKey } });
+    const meta = (w) => rows(`SELECT provider, model FROM ai_cache WHERE kind='define' AND cache_key='${w.toLowerCase()}'`)[0] || {};
+    L.check('caché: guarda qué proveedor y modelo generó cada entrada (Groq, respaldo y clave propia)',
+      meta(wSrv).provider === 'groq' && meta(wSrv).model === 'openai/gpt-oss-120b' && meta(wSrv2).provider === 'workers_ai' && /llama/.test(meta(wSrv2).model || '') && meta(wKey).provider === 'user_groq' && !!meta(wKey).model,
+      JSON.stringify([meta(wSrv), meta(wSrv2), meta(wKey)]));
+
+    // A5-4: clave inválida / sin cuota / otro error → 424 y cero llamadas con la clave del servidor
+    const serverCalls = (cs) => cs.filter((x) => /srv-/.test(x.key || ''));
+    const cases = [
+      ['groq inválida', hg(UKEY), { invalidKeys: [UKEY] }, 'invalid'],
+      ['groq sin cuota', hg(UKEY), { quotaKeys: [UKEY] }, 'quota'],
+      ['gemini inválida', hm(GKEY), { invalidKeys: [GKEY] }, 'invalid'],
+      ['gemini sin cuota', hm(GKEY), { quotaKeys: [GKEY] }, 'quota'],
+      ['groq error 500', hg(UKEY), { fail: { groq: 500 } }, 'other'],
+      ['gemini error 500', hm(GKEY), { fail: { gemini: 500 } }, 'other'],
+    ];
+    const N = await newUser();
+    for (const [label, headers, cfg, reason] of cases) {
+      await reset(); await config(cfg);
+      const r = await a('/api/define', { token: N.token, headers, json: { word: word() } });
+      const cs = await calls();
+      L.check(`A5-4 ${label} → 424 user_key_failed/${reason} y 0 llamadas con claves del servidor`, r.status === 424 && JSON.stringify(r.body) === JSON.stringify({ error: 'user_key_failed', reason }) && serverCalls(cs).length === 0 && cs.length >= 1, `${r.status} ${JSON.stringify(r.body)} ${cs.length}`);
+    }
+    await reset(); await config({ invalidKeys: [UKEY] });
+    const others = [
+      await a('/api/translate', { token: N.token, headers: hg(), json: { lines: [`inv ${P}`] } }),
+      await a('/api/reading/generate', { token: N.token, headers: hg(), json: { words: ['house'], level: 'B1' } }),
+      await a('/api/capture/photo', { token: N.token, headers: hg(), form: L.imageForm(target, 'image/jpeg', 'a.jpg') }),
+      await a('/api/pronunciation', { token: N.token, headers: hg(), form: audioForm() }),
+    ];
+    L.check('A5-4 clave inválida en traducir, lectura, foto y pronunciar → 424 y nada con la clave del servidor', others.every((r) => r.status === 424 && r.body.reason === 'invalid') && serverCalls(await calls()).length === 0, others.map((r) => r.status).join());
+    const sN = await status(N.token);
+    L.check('A5-4 una clave que falla no gasta límite ni créditos', Object.values(sN.usage).every((u) => u.used === 0) && sN.credits === 0);
+    await reset(); await config({ invalidKeys: [UKEY] });
+    const badPron = await a('/api/pronunciation', { token: N.token, headers: hg(), form: audioForm() });
+    L.check('A5-4 pronunciación con clave inválida no cae a Whisper del servidor (sin llamadas srv-)', badPron.status === 424 && serverCalls(await calls()).length === 0);
+
+    // Cabeceras mal formadas
+    await reset();
+    const half = await a('/api/define', { token: N.token, headers: { 'X-AI-Key': UKEY }, json: { word: word() } });
+    const odd = await a('/api/define', { token: N.token, headers: { 'X-AI-Provider': 'openai', 'X-AI-Key': UKEY }, json: { word: word() } });
+    L.check('cabeceras: una sola o proveedor desconocido → 400 bad_request y 0 llamadas', half.status === 400 && odd.status === 400 && half.body.error === 'bad_request' && (await calls()).length === 0);
+
+    // A5-6: check-key y CORS
+    await reset();
+    const ck = await a('/api/ai/check-key', { token: N.token, headers: hg() });
+    const ckm = await a('/api/ai/check-key', { token: N.token, headers: hm() });
+    const ckc = await calls();
+    L.check('A5-6 check-key con clave válida (Groq y Gemini) → {ok:true} sin gastar tokens (solo lista de modelos)', ck.status === 200 && ckm.status === 200 && JSON.stringify(ck.body) === '{"ok":true}' && ckc.every((x) => x.route === 'models') && ckc.length === 2, `${ck.status} ${ckm.status}`);
+    await config({ invalidKeys: [UKEY, GKEY] });
+    const cki = await a('/api/ai/check-key', { token: N.token, headers: hg() });
+    const ckgi = await a('/api/ai/check-key', { token: N.token, headers: hm() });
+    await config({ invalidKeys: [], quotaKeys: [UKEY] });
+    const ckq = await a('/api/ai/check-key', { token: N.token, headers: hg() });
+    L.check('A5-6 check-key con clave inválida / sin cuota → 424 del contrato', cki.status === 424 && JSON.stringify(cki.body) === '{"error":"user_key_failed","reason":"invalid"}' && ckgi.body.reason === 'invalid' && ckq.status === 424 && ckq.body.reason === 'quota');
+    const ck0 = await a('/api/ai/check-key', { token: N.token });
+    const ckNo = await a('/api/ai/check-key', { headers: hg() });
+    const ckBad = await a('/api/ai/check-key', { token: N.token, headers: { 'X-AI-Provider': 'openai', 'X-AI-Key': UKEY } });
+    L.check('A5-6 check-key sin cabeceras → 400, sin sesión → 401, proveedor desconocido → 400', ck0.status === 400 && ckNo.status === 401 && ckBad.status === 400, `${ck0.status} ${ckNo.status} ${ckBad.status}`);
+    const pre = await fetch(`${base}/api/ai/check-key`, { method: 'OPTIONS', headers: { Origin: 'http://localhost:8083', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'x-ai-provider,x-ai-key,authorization,content-type' } });
+    const allowed = (pre.headers.get('access-control-allow-headers') || '').toLowerCase();
+    L.check('A5-6 CORS: el navegador puede enviar X-AI-Provider y X-AI-Key', pre.status < 300 && allowed.includes('x-ai-provider') && allowed.includes('x-ai-key') && pre.headers.get('access-control-allow-origin') === 'http://localhost:8083', `${pre.status} ${allowed}`);
+
+    // A5-5: las claves de prueba no aparecen ni en la base ni en el registro del Worker local
+    await new Promise((r) => setTimeout(r, 1500)); // deja vaciar registros en segundo plano
+    const needles = [UKEY, GKEY];
+    const stateRoot = '.wrangler/state/v3';
+    const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+    const hits = [];
+    for (const f of [...walk(path.join(stateRoot, 'd1')), LOG]) {
+      const buf = fs.readFileSync(f);
+      for (const nd of needles) if (buf.includes(nd)) hits.push(`${path.basename(f)}:${nd.slice(0, 9)}`);
+    }
+    const control = walk(path.join(stateRoot, 'd1')).some((f) => fs.readFileSync(f).includes(E.email)); // la búsqueda sí encuentra lo que está
+    L.check('A5-5 la clave de prueba no aparece en ningún archivo de la base local ni en el registro del Worker', hits.length === 0 && control && fs.statSync(LOG).size > 0, hits.join() || `log ${fs.statSync(LOG).size} bytes`);
+    const rep2 = JSON.stringify(report());
+    L.check('A5-5 ni en el informe por proveedor (solo user_groq / user_gemini como nombres)', !needles.some((nd) => rep2.includes(nd)) && /user_groq/.test(rep2));
   } finally {
     try { process.kill(-child.pid); } catch (_) { child.kill(); }
     mock.server.close();
