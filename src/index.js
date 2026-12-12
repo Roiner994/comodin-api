@@ -5,6 +5,7 @@ import extension from './routes/extension.js';
 import learning from './routes/learning.js';
 import community from './routes/community.js';
 import legacy from './routes/legacy.js';
+import ai from './routes/ai.js';
 import data from './routes/data.js';
 import media from './routes/media.js';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
@@ -21,6 +22,7 @@ app.route('/api', extension);
 app.route('/api/community', community);
 app.route('/api/data', data);
 app.route('/api/media', media);
+app.route('/api', ai);
 app.route('/api', legacy);
 app.on(['GET', 'POST'], '/api/auth/*', (c) => createAuth(c.env).handler(c.req.raw));
 

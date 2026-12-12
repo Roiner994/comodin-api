@@ -1,12 +1,13 @@
 import { Hono } from 'hono';
-import llmService from '../../api/services/llmService.js';
 import pronunciationService from '../../api/services/pronunciationService.js';
-import { requireUser } from '../middleware/requireUser.js';
+import { requireUser, optionalUser } from '../middleware/requireUser.js';
+import { sendAiError } from '../services/ai/gateway.js';
+import { aiLegacy, aiPronounce, aiTip } from '../services/ai/tasks.js';
 import { parseUpload } from '../lib/upload.js';
 
 const routes = new Hono();
 
-routes.post('/generate', async (c) => {
+routes.post('/generate', optionalUser, async (c) => {
   const { word } = await c.req.json().catch(() => ({}));
 
   if (!word) {
@@ -14,7 +15,7 @@ routes.post('/generate', async (c) => {
   }
 
   try {
-    const flashcardData = await llmService.generateCompletion([
+    const flashcardData = await aiLegacy(c, [
       {
         role: 'system',
         content: `You are a helpful language learning assistant. 
@@ -34,10 +35,11 @@ routes.post('/generate', async (c) => {
         role: 'user',
         content: `Generate a flashcard for the word: "${word}"`
       }
-    ]);
+    ], { signedIn: !!c.get('user') });
 
     return c.json(flashcardData);
   } catch (error) {
+    if (error.kind) return sendAiError(c, error, '/api/generate');
     console.error('Error in /api/generate:', error.message);
     return c.json({ 
       error: 'Failed to generate flashcard', 
@@ -46,7 +48,7 @@ routes.post('/generate', async (c) => {
   }
 });
 
-routes.post('/challenge', async (c) => {
+routes.post('/challenge', optionalUser, async (c) => {
   const { word, phrase } = await c.req.json().catch(() => ({}));
 
   if (!word || !phrase) {
@@ -54,7 +56,7 @@ routes.post('/challenge', async (c) => {
   }
 
   try {
-    const resultData = await llmService.generateCompletion([
+    const resultData = await aiLegacy(c, [
       {
         role: 'system',
         content: `You are a strict but helpful language tutor. 
@@ -72,10 +74,11 @@ routes.post('/challenge', async (c) => {
         content: `Target word: "${word}"
         User phrase: "${phrase}"`
       }
-    ]);
+    ], { signedIn: !!c.get('user') });
 
     return c.json(resultData);
   } catch (error) {
+    if (error.kind) return sendAiError(c, error, '/api/challenge');
     console.error('Error in /api/challenge:', error.message);
     return c.json({ 
       error: 'Failed to evaluate challenge', 
@@ -92,12 +95,7 @@ routes.post('/pronunciation', requireUser, async (c) => {
   if (!targetText || !cardId) return c.json({ error: 'audio, target_text and card_id are required' }, 400);
   if (targetText.length > 300) return c.json({ error: 'target_text too long' }, 400);
   try {
-    const dailyLimit = parseInt(c.env.PRONUNCIATION_DAILY_LIMIT, 10) || 150;
-    const startOfDay = new Date();
-    startOfDay.setUTCHours(0, 0, 0, 0);
-    const { count } = await c.env.DB.prepare('SELECT COUNT(*) AS count FROM pronunciation_attempts WHERE user_id = ? AND created_at >= ?').bind(c.get('user').id, startOfDay.toISOString()).first();
-    if (count >= dailyLimit) return c.json({ error: 'daily_limit', message: 'Llegaste al límite de hoy, vuelve mañana' }, 429);
-    const { text: transcript, duration } = await pronunciationService.transcribe(upload.buffer, upload.file.type);
+    const { text: transcript, duration } = await aiPronounce(c, { buffer: upload.buffer, mime: upload.file.type });
     if (duration > 15.5) return c.json({ error: 'too_long' }, 400);
     if (!transcript) return c.json({ error: 'no_speech' }, 422);
     const { score, words } = pronunciationService.compare(targetText, transcript);
@@ -106,7 +104,7 @@ routes.post('/pronunciation', requireUser, async (c) => {
     if (missed.length > 0) {
       try {
         const result = await Promise.race([
-          llmService.generateCompletion([
+          aiTip(c, [
             { role: 'system', content: `Eres un coach de pronunciación de inglés para hispanohablantes. Da un consejo breve (1-2 frases, en español) sobre cómo pronunciar las palabras indicadas; incluye la IPA si ayuda. Responde SOLO un JSON válido: {"tip": string}.` },
             { role: 'user', content: `Frase: "${targetText}"\nPalabras que no se entendieron: ${missed.join(', ')}\nLo que se escuchó: "${transcript}"` },
           ]),
@@ -121,6 +119,7 @@ routes.post('/pronunciation', requireUser, async (c) => {
     } catch (e) { console.error('Error saving pronunciation attempt:', e.message); }
     return c.json({ transcript, score, words, tip });
   } catch (error) {
+    if (error.kind) return sendAiError(c, error, '/api/pronunciation');
     console.error('Error in /api/pronunciation:', error.message);
     return c.json({ error: 'Failed to evaluate pronunciation', details: error.message }, 500);
   }

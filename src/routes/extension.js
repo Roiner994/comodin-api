@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import learningService from '../../api/services/learningService.js';
 import { cardFromRow, toJson } from '../db/rows.js';
 import { requireUser } from '../middleware/requireUser.js';
-import { createUsageService } from '../services/usage.js';
+import { sendAiError } from '../services/ai/gateway.js';
+import { aiDefine } from '../services/ai/tasks.js';
 
 const routes = new Hono();
 
@@ -44,9 +45,7 @@ routes.post('/cards', requireUser, async (c) => {
       ? learningService.sanitizeDefinition(body.definition, { word, sentence })
       : null;
     if (!def) {
-      const { allowed } = await createUsageService(db, c.env).checkAndCount(userId, 'define');
-      if (!allowed) return c.json({ error: 'daily_limit' }, 429);
-      def = await learningService.define({ word, sentence });
+      def = await aiDefine(c, { word, sentence });
     }
     if (def.word.toLowerCase() !== word.toLowerCase()) {
       dup = await findDup(def.word);
@@ -61,9 +60,7 @@ routes.post('/cards', requireUser, async (c) => {
     const card = await db.prepare('SELECT * FROM cards WHERE id = ?').bind(id).first();
     return c.json({ card: cardFromRow(card) }, 201);
   } catch (e) {
-    if (e instanceof learningService.LlmFailedError) return c.json({ error: 'llm_failed' }, 502);
-    console.error('Error in /api/cards:', e.message);
-    return c.json({ error: 'internal_error' }, 500);
+    return sendAiError(c, e, '/api/cards');
   }
 });
 
