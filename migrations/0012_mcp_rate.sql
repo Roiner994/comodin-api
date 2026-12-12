@@ -1,0 +1,5 @@
+CREATE TABLE mcp_rate (
+  user_id TEXT PRIMARY KEY NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  window_start INTEGER NOT NULL,
+  count INTEGER NOT NULL
+);
