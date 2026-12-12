@@ -10,6 +10,7 @@ import data from './routes/data.js';
 import media from './routes/media.js';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
 import { createAuth } from './auth.js';
+import mcpApp from './mcp/index.js';
 
 const app = new Hono();
 app.use('/api/*', (c, next) => cors({
@@ -25,6 +26,7 @@ app.route('/api/media', media);
 app.route('/api', ai);
 app.route('/api', legacy);
 app.on(['GET', 'POST'], '/api/auth/*', (c) => createAuth(c.env).handler(c.req.raw));
+app.route('/', mcpApp);
 
 app.get('/__bench', async (c) => {
   if (c.env.ENABLE_BENCH !== '1') return c.notFound();
