@@ -1,188 +1,251 @@
+// Cadena de proveedores de IA. Se arma por pedido desde `env` (el binding `AI` de Workers AI
+// llega por c.env, no por process.env). Orden de texto: Groq -> Workers AI -> OpenRouter gratis ->
+// Gemini -> Together (pago, ultimo). Vision: Groq -> Workers AI -> Gemini. Whisper: Groq -> Workers AI.
+
 async function post(url, payload, { headers, timeout }) {
   const res = await fetch(url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(timeout) });
+  return readResponse(res);
+}
+
+async function readResponse(res) {
   if (!res.ok) {
     const error = new Error(`Request failed with status code ${res.status}`);
     error.response = { status: res.status, headers: Object.fromEntries(res.headers) };
+    error.body = (await res.text().catch(() => '')).slice(0, 300);
     throw error;
   }
-  const data = await res.json();
-  return { data };
+  return { data: await res.json() };
 }
 
-class LLMService {
-  constructor() {
-    // Configure available providers. Order determines priority.
-    this.providers = [
-      {
-        id: 'groq',
-        name: 'Groq',
-        apiKey: process.env.GROQ_API_KEY,
-        type: 'openai',
-        url: 'https://api.groq.com/openai/v1/chat/completions',
-        model: 'openai/gpt-oss-120b', // llama-3.3-70b-versatile fue retirado por Groq (404 desde 2026-12)
-      },
-      {
-        id: 'openrouter',
-        name: 'OpenRouter',
-        apiKey: process.env.OPENROUTER_API_KEY,
-        type: 'openai',
-        url: 'https://openrouter.ai/api/v1/chat/completions',
-        model: 'meta-llama/llama-3.3-70b-instruct',
-      },
-      {
-        id: 'together',
-        name: 'Together AI',
-        apiKey: process.env.TOGETHER_API_KEY,
-        type: 'openai',
-        url: 'https://api.together.xyz/v1/chat/completions',
-        model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
-      },
-      {
-        id: 'gemini',
-        name: 'Google Gemini',
-        apiKey: process.env.GEMINI_API_KEY,
-        type: 'gemini',
-        url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent',
-        model: 'gemini-1.5-flash',
-      }
-    ].filter(p => p.apiKey && !p.apiKey.includes('your_')); // Only use configured providers
+const withTimeout = (promise, ms) => Promise.race([
+  promise,
+  new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms)),
+]);
+
+// Modo prueba: solo con la API en localhost; en produccion nunca se activa.
+function mockRoot(env) {
+  if (env.AI_MOCK_URL && /^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(env.BETTER_AUTH_URL || '')) return env.AI_MOCK_URL.replace(/\/$/, '');
+  return null;
+}
+
+function parseJson(text) {
+  const cleaned = String(text ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
+    .replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  return JSON.parse(cleaned);
+}
+
+const goodKey = (v) => (typeof v === 'string' && v && !v.includes('your_') ? v : null);
+
+// Lista de proveedores segun lo configurado. `only`: ids permitidos (lo usa la precarga, E3).
+function buildProviders(env, only, userKey = null) {
+  const mock = mockRoot(env);
+  const root = (id, real) => (mock ? `${mock}/${id}` : real);
+  // Clave propia del usuario: la lista es SOLO ese proveedor, nunca la cadena del servidor (A5-4).
+  if (userKey?.provider === 'groq') {
+    return [{ id: 'user_groq', type: 'openai', key: userKey.key, base: root('groq', 'https://api.groq.com'), chatPath: '/openai/v1/chat/completions',
+      textModel: env.GROQ_MODEL || 'openai/gpt-oss-120b', visionModel: 'qwen/qwen3.8-27b', whisperModel: 'whisper-large-v3' }];
   }
+  if (userKey?.provider === 'gemini') {
+    const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+    return [{ id: 'user_gemini', type: 'gemini', key: userKey.key, base: root('gemini', 'https://generativelanguage.googleapis.com'), textModel: model, visionModel: model }];
+  }
+  if (userKey) return [];
+  const list = [];
+  const groq = goodKey(env.GROQ_API_KEY);
+  if (groq) {
+    list.push({ id: 'groq', type: 'openai', key: groq, base: root('groq', 'https://api.groq.com'), chatPath: '/openai/v1/chat/completions',
+      textModel: env.GROQ_MODEL || 'openai/gpt-oss-120b', visionModel: 'qwen/qwen3.8-27b', whisperModel: 'whisper-large-v3' });
+  }
+  if (env.AI || mock) {
+    list.push({ id: 'workers_ai', type: 'workers_ai', textModel: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+      visionModel: '@cf/qwen/qwen3.8-27b', whisperModel: '@cf/openai/whisper-large-v3-turbo' });
+  }
+  const openrouter = goodKey(env.OPENROUTER_API_KEY);
+  if (openrouter) {
+    list.push({ id: 'openrouter', type: 'openai', key: openrouter, base: root('openrouter', 'https://openrouter.ai'), chatPath: '/api/v1/chat/completions',
+      textModel: env.OPENROUTER_MODEL || 'google/gemma-4-31b-it:free' });
+  }
+  const gemini = goodKey(env.GEMINI_API_KEY);
+  if (gemini) {
+    const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+    list.push({ id: 'gemini', type: 'gemini', key: gemini, base: root('gemini', 'https://generativelanguage.googleapis.com'),
+      textModel: model, visionModel: model });
+  }
+  const together = goodKey(env.TOGETHER_API_KEY);
+  if (together) {
+    list.push({ id: 'together', type: 'openai', key: together, base: root('together', 'https://api.together.xyz'), chatPath: '/v1/chat/completions',
+      textModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' });
+  }
+  return only ? list.filter((p) => only.includes(p.id)) : list;
+}
 
-  /**
-   * Main entry point with failover logic
-   */
-  async generateCompletion(messages, options = { jsonMode: true }) {
+// Un 400 normalmente es un prompt mal armado y no mejora con otro proveedor; salvo clave invalida
+// o JSON que el modelo no pudo cumplir, que si son cosa de ese proveedor.
+function isStructural(error) {
+  if (error?.response?.status !== 400) return false;
+  return !/API_KEY_INVALID|API key|json_validate_failed/i.test(error.body || '');
+}
+
+async function runWorkersAi(env, model, input, timeout) {
+  const mock = mockRoot(env);
+  if (mock) return (await post(`${mock}/workers-ai/run/${model}`, input, { headers: {}, timeout })).data;
+  if (!env.AI) throw new Error('AI binding missing');
+  return withTimeout(env.AI.run(model, input), timeout);
+}
+
+// La clave propia fallo: invalid (401/403/clave invalida), quota (429/402) u other. Nunca lleva la clave en el mensaje.
+class UserKeyError extends Error {
+  constructor(reason) { super(`user_key_failed:${reason}`); this.code = 'user_key_failed'; this.reason = reason; }
+}
+function classifyKeyError(status, bodyText = '') {
+  if (status === 401 || status === 403) return 'invalid';
+  if (status === 400 && /API_KEY_INVALID|invalid_api_key|API key not valid/i.test(bodyText)) return 'invalid';
+  if (status === 429 || status === 402) return 'quota';
+  return 'other';
+}
+const toUserKeyError = (error) => (error instanceof UserKeyError ? error : new UserKeyError(classifyKeyError(error?.response?.status, error?.body)));
+
+// Comprueba una clave propia sin gastar tokens (lista de modelos). Lanza UserKeyError si falla.
+async function checkKey(env, { provider, key }) {
+  const mock = mockRoot(env);
+  const url = provider === 'groq'
+    ? `${mock ? `${mock}/groq` : 'https://api.groq.com'}/openai/v1/models`
+    : `${mock ? `${mock}/gemini` : 'https://generativelanguage.googleapis.com'}/v1beta/models?pageSize=1`;
+  const headers = provider === 'groq' ? { Authorization: `Bearer ${key}` } : { 'x-goog-api-key': key };
+  let res;
+  try { res = await fetch(url, { headers, signal: AbortSignal.timeout(10000) }); } catch { throw new UserKeyError('other'); }
+  if (!res.ok) throw new UserKeyError(classifyKeyError(res.status, (await res.text().catch(() => '')).slice(0, 300)));
+  return true;
+}
+
+// `userKey` ({provider, key}): la lista es solo ese proveedor y cualquier falla es UserKeyError.
+function createLlm(env = {}, { onAttempt = () => {}, only = null, userKey = null } = {}) {
+  let lastUsed = null;
+  // Prueba cada proveedor con `fn(provider) -> { value, usage }`; cualquier falla pasa al siguiente.
+  async function chain(providers, fn) {
     let lastError = null;
-
-    for (const provider of this.providers) {
+    for (const provider of providers) {
       try {
-        console.log(`Trying LLM Provider: ${provider.name}...`);
-        const result = await this.executeProvider(provider, messages, options);
-        console.log(`Success with ${provider.name}`);
-        return result;
+        const { value, usage, model } = await fn(provider);
+        lastUsed = { provider: provider.id, model: model || null };
+        onAttempt({ provider: provider.id, ok: true, tokensIn: usage?.prompt_tokens ?? usage?.input_tokens, tokensOut: usage?.completion_tokens ?? usage?.output_tokens });
+        return value;
       } catch (error) {
-        console.error(`Provider ${provider.name} failed:`, error.message);
+        onAttempt({ provider: provider.id, ok: false });
+        if (userKey) throw toUserKeyError(error); // sin respaldo del servidor y sin escribir nada de la respuesta
+        console.error(`Provider ${provider.id} failed:`, error.message);
         lastError = error;
-        
-        // Specifically check for rate limits (429), quota issues (402), or forbidden (403)
-        const status = error.response?.status;
-        if (status === 429 || status === 402 || status === 403 || status === 503) {
-          console.warn(`Provider ${provider.name} exhausted. Falling back...`);
-          continue; // Try next provider
-        }
-        
-        // If it's a structural error (like bad prompt), maybe don't fallback?
-        // For now, we fallback on any error to be safe, unless it's a 4xx that isn't 429/402
-        if (status >= 400 && status < 500 && status !== 429 && status !== 402) {
-            throw error; 
-        }
+        if (isStructural(error)) throw error;
       }
     }
-
     throw new Error(`All LLM providers failed. Last error: ${lastError?.message}`);
   }
 
-  /**
-   * Visión: una imagen + un prompt, solo Groq (qwen/qwen3.8-27b). Devuelve JSON o texto.
-   */
-  async generateVision({ prompt, imageBuffer, mimeType, jsonMode = true, timeout = 30000 }) {
-    const apiKey = process.env.GROQ_API_KEY;
-    if (!apiKey || apiKey.includes('your_')) throw new Error('GROQ_API_KEY not configured');
+  const list = () => buildProviders(env, only, userKey);
+
+  async function openai(p, messages, { jsonMode, timeout = 15000, model = p.textModel }) {
+    const { data } = await post(`${p.base}${p.chatPath}`, {
+      model, messages, response_format: jsonMode ? { type: 'json_object' } : undefined,
+    }, { headers: { Authorization: `Bearer ${p.key}` }, timeout });
+    const content = data.choices?.[0]?.message?.content;
+    return { value: jsonMode ? parseJson(content) : content, usage: data.usage, model };
+  }
+
+  async function gemini(p, { system, parts, contents }, { jsonMode, timeout = 15000 }) {
     const payload = {
-      model: 'qwen/qwen3.8-27b',
-      messages: [{
-        role: 'user',
-        content: [
-          { type: 'text', text: prompt },
-          { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBuffer.toString('base64')}` } },
-        ],
-      }],
-      response_format: jsonMode ? { type: 'json_object' } : undefined,
+      contents: contents || [{ role: 'user', parts }],
+      generationConfig: { responseMimeType: jsonMode ? 'application/json' : 'text/plain' },
     };
-    const send = () => post('https://api.groq.com/openai/v1/chat/completions', payload, {
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      timeout,
+    if (system) payload.systemInstruction = { parts: [{ text: system }] };
+    const { data } = await post(`${p.base}/v1beta/models/${p.textModel}:generateContent`, payload, {
+      headers: { 'x-goog-api-key': p.key }, timeout,
     });
-    let response;
-    try {
-      response = await send();
-    } catch (err) {
-      // Groq limita los tokens de entrada por minuto en visión: si pide esperar poco, espera y reintenta una vez.
-      const wait = Number(err.response?.headers?.['retry-after']);
-      if (err.response?.status === 429 && wait > 0 && wait <= 15) {
-        await new Promise((r) => setTimeout(r, (wait + 0.5) * 1000));
-        response = await send();
-      } else {
-        throw err;
+    const content = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    return { value: jsonMode ? parseJson(content) : content, usage: { prompt_tokens: data.usageMetadata?.promptTokenCount, completion_tokens: data.usageMetadata?.candidatesTokenCount }, model: p.textModel };
+  }
+
+  async function workersAi(p, model, messages, { jsonMode, timeout = 15000 }) {
+    const r = await runWorkersAi(env, model, {
+      messages, max_tokens: 1500, response_format: jsonMode ? { type: 'json_object' } : undefined,
+    }, timeout);
+    const out = r?.response ?? r?.result?.response ?? r?.choices?.[0]?.message?.content;
+    let value;
+    if (jsonMode) value = out && typeof out === 'object' ? out : parseJson(out);
+    else value = typeof out === 'string' ? out : JSON.stringify(out);
+    return { value, usage: r?.usage, model };
+  }
+
+  async function generateCompletion(messages, options = { jsonMode: true }) {
+    const opts = { jsonMode: !!options.jsonMode, timeout: options.timeout };
+    return chain(list(), (p) => {
+      if (p.type === 'openai') return openai(p, messages, opts);
+      if (p.type === 'workers_ai') return workersAi(p, p.textModel, messages, opts);
+      const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n') || null;
+      const contents = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
+      return gemini(p, { system, contents }, opts);
+    });
+  }
+
+  // Vision: una imagen + un prompt. La imagen se pasa a base64 una sola vez por pedido.
+  async function generateVision({ prompt, imageBuffer, mimeType, jsonMode = true, timeout = 30000 }) {
+    const providers = list().filter((p) => p.visionModel);
+    if (!providers.length) throw new Error('No vision provider configured');
+    const b64 = Buffer.from(imageBuffer).toString('base64');
+    const messages = [{ role: 'user', content: [
+      { type: 'text', text: prompt },
+      { type: 'image_url', image_url: { url: `data:${mimeType};base64,${b64}` } },
+    ] }];
+    const opts = { jsonMode, timeout };
+    return chain(providers, (p) => {
+      if (p.type === 'openai') return openai(p, messages, { ...opts, model: p.visionModel });
+      if (p.type === 'workers_ai') return workersAi(p, p.visionModel, messages, opts);
+      return gemini(p, { parts: [{ text: prompt }, { inlineData: { mimeType, data: b64 } }] }, opts);
+    });
+  }
+
+  // Whisper: Groq y luego Workers AI. Devuelve { text, segments, duration }.
+  async function transcribe(buffer, mimetype, { timeout = 30000 } = {}) {
+    const providers = list().filter((p) => p.whisperModel);
+    if (!providers.length) throw new Error('No transcription provider configured');
+    let b64 = null;
+    return chain(providers, async (p) => {
+      if (p.type === 'workers_ai') {
+        b64 = b64 || Buffer.from(buffer).toString('base64');
+        const r = await runWorkersAi(env, p.whisperModel, { audio: b64, language: 'en', task: 'transcribe' }, timeout);
+        const out = r?.result ?? r;
+        if (typeof out?.text !== 'string') throw new Error('invalid whisper output');
+        return { value: { text: out.text, segments: out.segments, duration: Number(out.transcription_info?.duration ?? out.duration) || 0 }, model: p.whisperModel };
       }
-    }
-    let content = response.data.choices[0]?.message?.content || '';
-    if (!jsonMode) return content;
-    content = content.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-    return JSON.parse(content);
-  }
-
-  async executeProvider(provider, messages, options) {
-    if (provider.type === 'openai') {
-      return this.executeOpenAI(provider, messages, options);
-    } else if (provider.type === 'gemini') {
-      return this.executeGemini(provider, messages, options);
-    }
-  }
-
-  async executeOpenAI(provider, messages, options) {
-    const payload = {
-      model: provider.model,
-      messages: messages,
-      response_format: options.jsonMode ? { type: 'json_object' } : undefined,
-    };
-
-    const response = await post(provider.url, payload, {
-      headers: {
-        'Authorization': `Bearer ${provider.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      timeout: options.timeout || 15000,
+      const form = new FormData();
+      form.append('file', new Blob([buffer], { type: mimetype || 'audio/m4a' }), `audio.${extFor(mimetype)}`);
+      form.append('model', p.whisperModel);
+      form.append('language', 'en');
+      form.append('response_format', 'verbose_json');
+      form.append('temperature', '0');
+      // Sin "prompt": sesgaria la transcripcion hacia el texto objetivo.
+      const res = await fetch(`${p.base}/openai/v1/audio/transcriptions`, {
+        method: 'POST', headers: { Authorization: `Bearer ${p.key}` }, body: form, signal: AbortSignal.timeout(timeout),
+      });
+      const { data } = await readResponse(res);
+      return { value: { text: data.text, segments: data.segments, duration: Number(data.duration) || 0 }, model: p.whisperModel };
     });
-
-    const content = response.data.choices[0]?.message?.content;
-    return options.jsonMode ? JSON.parse(content) : content;
   }
 
-  async executeGemini(provider, messages, options) {
-    // Gemini has a different message format
-    // Map OpenAI messages to Gemini contents
-    const contents = messages.map(m => ({
-      role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content }]
-    }));
+  // Para pruebas y reportes: ids en orden y modelos.
+  const describe = () => list().map((p) => ({ id: p.id, text: p.textModel, vision: p.visionModel || null, whisper: p.whisperModel || null }));
 
-    // If there's a system message, in Gemini 1.5 we use system_instruction
-    const systemMessage = messages.find(m => m.role === 'system');
-    const filteredContents = contents.filter(c => messages[contents.indexOf(c)].role !== 'system');
-
-    const payload = {
-      contents: filteredContents,
-      generationConfig: {
-        responseMimeType: options.jsonMode ? "application/json" : "text/plain",
-      }
-    };
-
-    if (systemMessage) {
-      payload.systemInstruction = {
-        parts: [{ text: systemMessage.content }]
-      };
-    }
-
-    const url = `${provider.url}?key=${provider.apiKey}`;
-    const response = await post(url, payload, {
-      headers: { 'Content-Type': 'application/json' },
-      timeout: 15000,
-    });
-
-    const content = response.data.candidates[0]?.content?.parts[0]?.text;
-    return options.jsonMode ? JSON.parse(content) : content;
-  }
+  return { generateCompletion, generateVision, transcribe, describe, get lastUsed() { return lastUsed; } };
 }
 
-module.exports = new LLMService();
+const EXT_BY_MIME = [[/m4a|mp4|aac|x-m4a/i, 'm4a'], [/webm/i, 'webm'], [/wav|wave/i, 'wav'], [/ogg/i, 'ogg'], [/mpeg|mp3/i, 'mp3']];
+function extFor(mimetype = '') {
+  for (const [re, ext] of EXT_BY_MIME) if (re.test(mimetype)) return ext;
+  return 'm4a';
+}
+
+// El export por defecto sigue siendo un cliente con process.env (lo usan test-learning y quien no tenga c.env).
+module.exports = createLlm(process.env);
+module.exports.createLlm = createLlm;
+module.exports.UserKeyError = UserKeyError;
+module.exports.classifyKeyError = classifyKeyError;
+module.exports.checkKey = checkKey;

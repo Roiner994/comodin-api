@@ -28,6 +28,11 @@ const expected = {
   readings: 'id user_id deck_id source level title body words questions created_at',
   game_results: 'id user_id deck_id game score total duration_ms created_at',
   mcp_rate: 'user_id window_start count',
+  ai_cache: 'kind cache_key value source created_at provider model',
+  ai_credits: 'user_id balance updated_at',
+  ai_credit_ledger: 'id user_id delta reason kind note created_at',
+  ai_provider_daily: 'day provider kind ok fail tokens_in tokens_out',
+  ai_daily_usage: 'user_id day kind count',
 };
 
 (async () => {
@@ -37,7 +42,7 @@ const expected = {
     for (const [table, columns] of Object.entries(expected)) {
       assert.deepEqual(rows(`PRAGMA table_info(${table})`).map(c => c.name).sort(), columns.split(' ').sort(), table);
     }
-    console.log('T1-2: all eight tables and columns');
+    console.log('T1-2: all tables and columns');
     sql(`INSERT INTO "user" (id,name,email,createdAt,updatedAt) VALUES ('t1-user','Test','t1@example.invalid',0,0);
       INSERT INTO profiles (id) VALUES ('t1-user');
       INSERT INTO decks (id,title,user_id) VALUES ('t1-deck','Test','t1-user');

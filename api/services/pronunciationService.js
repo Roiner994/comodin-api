@@ -1,40 +1,9 @@
 // Motor de evaluación de pronunciación (opción A: Groq Whisper + comparación de texto).
 // Es el único lugar que cambia si se pasa a un servicio por fonema (opción B).
 
-const GROQ_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
-
-const EXT_BY_MIME = [
-  [/m4a|mp4|aac|x-m4a/i, 'm4a'],
-  [/webm/i, 'webm'],
-  [/wav|wave/i, 'wav'],
-  [/ogg/i, 'ogg'],
-  [/mpeg|mp3/i, 'mp3'],
-];
-
-const extFor = (mimetype = '') => {
-  for (const [re, ext] of EXT_BY_MIME) if (re.test(mimetype)) return ext;
-  return 'm4a';
-};
-
-async function transcribe(buffer, mimetype) {
-  if (!process.env.GROQ_API_KEY) throw new Error('GROQ_API_KEY missing');
-  const form = new FormData();
-  form.append('file', new Blob([buffer], { type: mimetype || 'audio/m4a' }), `audio.${extFor(mimetype)}`);
-  form.append('model', 'whisper-large-v3');
-  form.append('language', 'en');
-  form.append('response_format', 'verbose_json');
-  form.append('temperature', '0');
-  // Sin "prompt": sesgaría la transcripción hacia el texto objetivo.
-  const res = await fetch(GROQ_URL, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
-    body: form,
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    throw new Error(`Groq transcription failed (${res.status}): ${body.slice(0, 200)}`);
-  }
-  const json = await res.json();
+// La transcripcion la hace llmService (Groq Whisper y respaldo de Workers AI); aqui solo se interpreta.
+async function transcribe(buffer, mimetype, llm = require('./llmService')) {
+  const json = await llm.transcribe(buffer, mimetype);
   return { text: textFromWhisper(json), duration: Number(json.duration) || 0 };
 }
 

@@ -4,7 +4,7 @@
   "description": "Serverless API for generating language learning flashcards using Groq",
   "scripts": {
     "dev": "wrangler dev",
-    "test": "npx --no-install wrangler d1 migrations apply flashcardia --local && node test-schema.js && node test-auth.js && node test-community.js && node test-data.js && node test-pronunciation.js",
+    "test": "npx --no-install wrangler d1 migrations apply flashcardia --local && node test-schema.js && node test-auth.js && node test-community.js && node test-data.js && node test-pronunciation.js && node test-ai.js && node test-mcp.js",
     "test:ia": "node test-learning.js && node test-extension.js",
     "test:mcp": "node test-mcp.js"
   },
