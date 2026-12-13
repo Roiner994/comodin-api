@@ -4,11 +4,12 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 const { execFileSync, spawnSync } = require('child_process');
 const os = require('os');
-process.env.API_URL = 'http://127.0.0.1:3058';
+const TEST_PORT = parseInt(process.env.AI_TEST_PORT, 10) || 3058;
+process.env.API_URL = `http://127.0.0.1:${TEST_PORT}`;
 const L = require('./test-lib');
 const mock = require('./test/mock-ai');
 
-const PORT = 3058, MOCK = 'http://127.0.0.1:3099';
+const PORT = TEST_PORT, MOCK = 'http://127.0.0.1:3099';
 const base = `http://127.0.0.1:${PORT}`;
 const dbDir = '.wrangler/state/v3/d1/miniflare-D1DatabaseObject';
 function sql(query) {

@@ -4,6 +4,7 @@ import { createUsageService } from '../services/usage.js';
 import { createCreditsService } from '../services/credits.js';
 import { readUserKey } from '../services/ai/userKey.js';
 import { sendAiError } from '../services/ai/gateway.js';
+import { prefillProgress } from '../services/ai/prefill.js';
 import llmService from '../../api/services/llmService.js';
 
 const routes = new Hono();
@@ -28,6 +29,14 @@ routes.post('/ai/check-key', requireUser, async (c) => {
     await llmService.checkKey(c.env, userKey);
     return c.json({ ok: true });
   } catch (e) { return sendAiError(c, e, '/api/ai/check-key'); }
+});
+
+// Avance de la precarga (A3-4): solo numeros, sin sesion.
+routes.get('/ai/prefill', async (c) => {
+  try { return c.json(await prefillProgress(c.env.DB)); } catch (e) {
+    console.error('Error in /api/ai/prefill:', e.message);
+    return c.json({ error: 'internal_error' }, 500);
+  }
 });
 
 export default routes;

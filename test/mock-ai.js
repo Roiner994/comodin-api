@@ -2,12 +2,20 @@
 // Gemini y Workers AI (POST /workers-ai/run/<modelo>). Se controla con /__mock/*.
 const http = require('node:http');
 
-const state = { fail: {}, bad: [], invalidKeys: [], quotaKeys: [], calls: [], whisperText: 'Could you recommend a good place to eat' };
+const state = { fail: {}, bad: [], skip: [], invalidKeys: [], quotaKeys: [], calls: [], whisperText: 'Could you recommend a good place to eat' };
 
 const WORDS150 = Array.from({ length: 150 }, (_, i) => `word${i}`).join(' ');
 
 function respond(system, user, extra = {}) {
   const u = typeof user === 'string' ? user : '';
+  if (/LOTE DE PALABRAS/.test(system)) {
+    const words = JSON.parse(u).words;
+    return { items: words.map((w) => {
+      if (state.skip.includes(w.toLowerCase())) return { input: w, skip: true };
+      if (state.bad.includes(w.toLowerCase())) return { input: w, skip: false, word: w, spanish_meaning: '', definition: '', examples: [] }; // item invalido
+      return { input: w, skip: false, word: w, spanish_meaning: `significado de ${w}`, definition: `meaning of ${w}`, phonetic: 'fəˈnɛtɪk', part_of_speech: 'noun', examples: [`An example with ${w}.`] };
+    }) };
+  }
   if (/diccionario inglés-español/.test(system)) {
     const word = (u.match(/Palabra o frase: "([^"]*)"/) || [])[1] || 'x';
     if (state.bad.includes(word.toLowerCase())) return 'esto no es json {{';
@@ -51,8 +59,8 @@ const server = http.createServer(async (req, res) => {
   const ctype = req.headers['content-type'] || '';
   const body = /json/.test(ctype) && raw.length ? JSON.parse(raw.toString()) : null;
 
-  if (path === '/__mock/reset') { state.fail = {}; state.bad = []; state.invalidKeys = []; state.quotaKeys = []; state.calls = []; state.whisperText = 'Could you recommend a good place to eat'; return json(res, 200, { ok: true }); }
-  if (path === '/__mock/config') { Object.assign(state, { fail: body.fail ?? state.fail, bad: (body.bad ?? state.bad).map((w) => w.toLowerCase()), whisperText: body.whisperText ?? state.whisperText, invalidKeys: body.invalidKeys ?? state.invalidKeys, quotaKeys: body.quotaKeys ?? state.quotaKeys }); return json(res, 200, { ok: true }); }
+  if (path === '/__mock/reset') { state.fail = {}; state.bad = []; state.skip = []; state.invalidKeys = []; state.quotaKeys = []; state.calls = []; state.whisperText = 'Could you recommend a good place to eat'; return json(res, 200, { ok: true }); }
+  if (path === '/__mock/config') { Object.assign(state, { fail: body.fail ?? state.fail, bad: (body.bad ?? state.bad).map((w) => w.toLowerCase()), skip: (body.skip ?? state.skip).map((w) => w.toLowerCase()), whisperText: body.whisperText ?? state.whisperText, invalidKeys: body.invalidKeys ?? state.invalidKeys, quotaKeys: body.quotaKeys ?? state.quotaKeys }); return json(res, 200, { ok: true }); }
   if (path === '/__mock/calls') return json(res, 200, { calls: state.calls });
 
   const m = path.match(/^\/(groq|openrouter|together|gemini|workers-ai)\//);
