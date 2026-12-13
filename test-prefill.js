@@ -56,7 +56,7 @@ const setDaily = (provider, o) => sql(`INSERT INTO ai_provider_daily (day, provi
   await mock.start(3099);
   const LOG = path.join(os.tmpdir(), `flashcardia-prefill-test-${process.pid}.log`);
   const env = { AI_MOCK_URL: MOCK, GROQ_API_KEY: 'srv-groq', OPENROUTER_API_KEY: 'srv-or', GEMINI_API_KEY: 'srv-gem', TOGETHER_API_KEY: 'srv-tg' };
-  const child = await L.startApi(PORT, env, { args: ['--test-scheduled'], logFile: LOG });
+  const child = await L.startApi(PORT, { ...env, PREFILL_WAI: '1' }, { args: ['--test-scheduled'], logFile: LOG });
   let child2 = null;
   try {
     cleanDb();

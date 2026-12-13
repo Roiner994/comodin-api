@@ -14,7 +14,9 @@ export const KIND = 'prefill';
 // `cost`: lo que se estima que gasta un lote (en la unidad del tope).
 export const PROVIDERS = [
   { id: 'groq', tokens: ['PREFILL_GROQ_TOKENS', 50000], requests: ['PREFILL_GROQ_REQUESTS', 250], cost: 1850 },
-  { id: 'workers_ai', neurons: ['PREFILL_WAI_NEURONS', 2500], cost: 237 },
+  // Workers AI queda fuera de la precarga: con lotes en modo JSON devolvió respuestas vacías (2026-12-13, 19 de 19).
+  // Para volver a probarlo: PREFILL_WAI=1.
+  { id: 'workers_ai', neurons: ['PREFILL_WAI_NEURONS', 2500], cost: 237, optIn: 'PREFILL_WAI' },
   { id: 'openrouter', requests: ['PREFILL_OPENROUTER_REQUESTS', 12], cost: 1 },
 ];
 const NEURONS_IN = 26.668 / 1000, NEURONS_OUT = 204.805 / 1000; // por token (llama-3.3-70b)
@@ -38,6 +40,7 @@ export async function pickProviders(env, db) {
   const { results } = await db.prepare("SELECT provider, ok, fail, tokens_in, tokens_out FROM ai_provider_daily WHERE day = ? AND kind = ?").bind(today(), KIND).all();
   const byId = new Map((results || []).map((r) => [r.provider, r]));
   return PROVIDERS.filter((p) => {
+    if (p.optIn && !/^(1|true|on|yes)$/i.test(String(env[p.optIn] ?? '').trim())) return false;
     if (!remaining(env, p, byId.get(p.id))) return false;
     return llmService.createLlm(env, { only: [p.id] }).describe().length > 0; // con clave o binding
   });
@@ -77,7 +80,11 @@ export async function runPrefillBatch(env) {
     for (const p of providers) {
       const llm = llmService.createLlm(env, { only: [p.id], onAttempt: log.onAttempt });
       try {
-        out = await learningService.defineBatch(todo, llm, { reasoningEffort: 'low' });
+        const res = await learningService.defineBatch(todo, llm, { reasoningEffort: 'low' });
+        // Un lote del que no sale ni una palabra es un problema del proveedor, no de las palabras:
+        // no gasta intentos y se prueba el siguiente.
+        if (!res.done.length && !res.skipped.length) { console.error(`prefill ${p.id}: lote sin ninguna palabra útil`); outage = true; continue; }
+        out = res; outage = false;
         used = llm.lastUsed;
         break;
       } catch (e) {
