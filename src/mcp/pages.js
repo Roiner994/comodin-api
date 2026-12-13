@@ -18,9 +18,12 @@ ul{margin:12px 0;padding-left:20px;color:#e6e8eb}
 a{color:#e6e8eb}
 .err{margin-top:12px;color:#ff8a8a;min-height:1.2em;font-size:14px}
 .small{font-size:13px}
+.or{text-align:center;margin:16px 0 0}
+.or+button{margin-top:8px}
 </style></head><body><main>${body}</main><script>${script}</script></body></html>`;
 
-export function loginPage(appOrigin) {
+// `google`: solo se ofrece si la API tiene configurado el ingreso con Google (GOOGLE_CLIENT_ID).
+export function loginPage(appOrigin, { google = false } = {}) {
   return shell('Ingresar a Flashcardia', `
 <h1>Ingresar a Flashcardia</h1>
 <p>Usa tu cuenta de Flashcardia para conectar tu asistente de IA.</p>
@@ -29,7 +32,9 @@ export function loginPage(appOrigin) {
 <label for="password">Contraseña</label><input id="password" type="password" autocomplete="current-password" required>
 <button id="go" type="submit">Ingresar</button>
 <div class="err" id="err" role="alert"></div>
-</form>
+</form>${google ? `
+<p class="small or">o</p>
+<button id="gg" type="button" class="sec">Continuar con Google</button>` : ''}
 <p class="small">¿No tienes cuenta? <a href="${appOrigin}">Créala en la app</a>.</p>`, `
 const f=document.getElementById('f'),err=document.getElementById('err'),go=document.getElementById('go');
 f.addEventListener('submit',async(e)=>{e.preventDefault();err.textContent='';go.disabled=true;
@@ -38,7 +43,17 @@ body:JSON.stringify({email:document.getElementById('email').value,password:docum
 const j=await r.json().catch(()=>({}));
 if(r.ok&&j.url){location.href=j.url;return}
 err.textContent=r.status===401||r.status===400?'Correo o contraseña incorrectos':'No se pudo ingresar. Intenta de nuevo.';
-}catch(x){err.textContent='No se pudo ingresar. Intenta de nuevo.'}go.disabled=false});`);
+}catch(x){err.textContent='No se pudo ingresar. Intenta de nuevo.'}go.disabled=false});
+const gg=document.getElementById('gg');
+if(gg)gg.addEventListener('click',async()=>{err.textContent='';gg.disabled=true;
+try{const here=location.pathname+location.search;
+const r=await fetch('/api/auth/sign-in/social',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},
+body:JSON.stringify({provider:'google',callbackURL:here,errorCallbackURL:here,oauth_query:location.search.slice(1)})});
+const j=await r.json().catch(()=>({}));
+if(r.ok&&j.url){location.href=j.url;return}
+err.textContent='No se pudo abrir Google. Intenta de nuevo.';
+}catch(x){err.textContent='No se pudo abrir Google. Intenta de nuevo.'}gg.disabled=false});
+if(new URLSearchParams(location.search).get('error'))err.textContent='No se pudo ingresar con Google. Intenta de nuevo.';`);
 }
 
 export function consentPage() {

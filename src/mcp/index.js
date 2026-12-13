@@ -27,7 +27,7 @@ mcpApp.on(['GET', 'HEAD', 'OPTIONS'], '/.well-known/*', async (c) => {
   return out;
 });
 
-mcpApp.get('/conectar/ingresar', (c) => page(loginPage(appOrigins(c.env)[0] || '/')));
+mcpApp.get('/conectar/ingresar', (c) => page(loginPage(appOrigins(c.env)[0] || '/', { google: Boolean(c.env.GOOGLE_CLIENT_ID) })));
 mcpApp.get('/conectar/permitir', () => page(consentPage()));
 
 async function countRequest(env, userId) {
