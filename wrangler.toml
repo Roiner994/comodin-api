@@ -17,6 +17,10 @@ bucket_name = "flashcardia-media"
 [ai]
 binding = "AI"
 
+# Precarga de palabras frecuentes (A3): una corrida cada 15 min. Interruptor: variable PRESEED_ENABLED=0.
+[triggers]
+crons = ["*/15 * * * *"]
+
 [dev]
 port = 3055
 

@@ -10,6 +10,7 @@ import data from './routes/data.js';
 import media from './routes/media.js';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
 import { createAuth } from './auth.js';
+import { runPrefillBatch } from './services/ai/prefill.js';
 
 const app = new Hono();
 app.use('/api/*', (c, next) => cors({
@@ -55,4 +56,10 @@ app.get('/__bench', async (c) => {
   return c.json({ results, groq_env_loaded: typeof c.env.GROQ_API_KEY === 'string' });
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  // Tarea programada (wrangler.toml [triggers]): precarga de palabras frecuentes (A3). Apagable con PRESEED_ENABLED=0.
+  scheduled: (event, env, ctx) => {
+    ctx.waitUntil(runPrefillBatch(env).then((r) => console.log('prefill', JSON.stringify(r))).catch((e) => console.error('prefill:', e.message)));
+  },
+};

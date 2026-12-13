@@ -79,6 +79,38 @@ Reglas:
   });
 }
 
+// Define varias palabras sueltas (sin frase) en un solo pedido; lo usa la precarga (A3).
+// Devuelve { done: [{ word, value }], skipped: [word], failed: [word] }. Una respuesta que no se puede leer lanza error;
+// cada item invalido va a `failed` y nunca se devuelve como hecho.
+async function defineBatch(words, llm = llmService, { reasoningEffort } = {}) {
+  const system = `Eres un diccionario inglés-español para hispanohablantes que aprenden inglés. Recibes un LOTE DE PALABRAS inglesas sueltas (sin frase). Responde SOLO un JSON válido: {"items": [...]} con exactamente un item por palabra recibida, en el mismo orden. Cada item:
+{"input": string, "skip": boolean, "word": string, "spanish_meaning": string, "definition": string, "phonetic": string, "part_of_speech": string, "examples": string[]}
+Reglas:
+- "input": la palabra recibida, idéntica.
+- "skip": true si la palabra es un nombre propio, una no-palabra, un fragmento o un insulto/grosería; en ese caso deja los demás campos vacíos.
+- "word": la misma palabra (en minúscula); "spanish_meaning": el significado más común en español (1 a 4 palabras); "definition": definición simple en inglés (una frase, nivel A2-B1); "phonetic": pronunciación IPA SIN barras ni corchetes; "part_of_speech": noun, verb, adjective, adverb, etc.; "examples": 1 o 2 frases cortas en inglés.`;
+  const user = JSON.stringify({ words });
+  const raw = await llm.generateCompletion([{ role: 'system', content: system }, { role: 'user', content: user }], { jsonMode: true, timeout: 30000, reasoningEffort });
+  const items = raw && Array.isArray(raw.items) ? raw.items : null;
+  if (!items) throw new Error('invalid batch output');
+  const byWord = new Map();
+  for (const item of items) {
+    const input = item && typeof item.input === 'string' ? norm(item.input) : '';
+    if (input && !byWord.has(input)) byWord.set(input, item);
+  }
+  const out = { done: [], skipped: [], failed: [] };
+  for (const w of words) {
+    const item = byWord.get(norm(w));
+    if (!item) out.failed.push(w);
+    else if (item.skip === true) out.skipped.push(w);
+    else {
+      const value = sanitizeDefinition(item, { word: w, sentence: '' });
+      if (value) out.done.push({ word: w, value }); else out.failed.push(w);
+    }
+  }
+  return out;
+}
+
 // ── translate ────────────────────────────────────────────────────────
 async function translateLines(lines, llm = llmService) {
   const system = `Traduce cada línea del inglés al español neutro. Responde SOLO un JSON válido: {"es": string[]} con exactamente el mismo número de elementos que líneas recibidas y en el mismo orden. No fusiones ni dividas líneas.`;
@@ -196,4 +228,4 @@ async function generateReading({ words, level, topic }, llm = llmService) {
   });
 }
 
-module.exports = { define, translateLines, capturePhoto, generateReading, LlmFailedError, NoTextError, sanitizeDefinition, sanitizeCandidates, sanitizeReading };
+module.exports = { define, defineBatch, translateLines, capturePhoto, generateReading, LlmFailedError, NoTextError, sanitizeDefinition, sanitizeCandidates, sanitizeReading };

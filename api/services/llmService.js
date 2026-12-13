@@ -143,9 +143,11 @@ function createLlm(env = {}, { onAttempt = () => {}, only = null, userKey = null
 
   const list = () => buildProviders(env, only, userKey);
 
-  async function openai(p, messages, { jsonMode, timeout = 15000, model = p.textModel }) {
+  async function openai(p, messages, { jsonMode, timeout = 15000, model = p.textModel, reasoningEffort }) {
     const { data } = await post(`${p.base}${p.chatPath}`, {
       model, messages, response_format: jsonMode ? { type: 'json_object' } : undefined,
+      // Solo Groq (gpt-oss) entiende reasoning_effort; menos razonamiento = menos tokens gastados (precarga A3).
+      reasoning_effort: reasoningEffort && p.id === 'groq' ? reasoningEffort : undefined,
     }, { headers: { Authorization: `Bearer ${p.key}` }, timeout });
     const content = data.choices?.[0]?.message?.content;
     return { value: jsonMode ? parseJson(content) : content, usage: data.usage, model };
@@ -176,7 +178,7 @@ function createLlm(env = {}, { onAttempt = () => {}, only = null, userKey = null
   }
 
   async function generateCompletion(messages, options = { jsonMode: true }) {
-    const opts = { jsonMode: !!options.jsonMode, timeout: options.timeout };
+    const opts = { jsonMode: !!options.jsonMode, timeout: options.timeout, reasoningEffort: options.reasoningEffort };
     return chain(list(), (p) => {
       if (p.type === 'openai') return openai(p, messages, opts);
       if (p.type === 'workers_ai') return workersAi(p, p.textModel, messages, opts);
