@@ -33,6 +33,13 @@ const expected = {
   ai_credit_ledger: 'id user_id delta reason kind note created_at',
   ai_provider_daily: 'day provider kind ok fail tokens_in tokens_out',
   ai_daily_usage: 'user_id day kind count',
+  books: 'id slug owner_id origin status title author description level cover source_format chapter_count char_count likes_count adds_count rights_declared_at submitted_at reviewed_at review_note created_at',
+  book_chapters: 'book_id idx title body char_count',
+  book_progress: 'user_id book_id chapter_idx position updated_at',
+  book_decks: 'user_id book_id deck_id updated_at',
+  book_library: 'user_id book_id added_at',
+  book_likes: 'book_id user_id created_at',
+  book_reports: 'id book_id user_id reason note created_at resolved_at',
 };
 
 (async () => {
@@ -55,6 +62,8 @@ const expected = {
       "INSERT INTO readings (id,user_id,source,level,title,body) VALUES ('t1-bad','t1-user','pasted','C1','x','x')",
       "INSERT INTO decks (id,title,daily_new_limit) VALUES ('t1-bad','x',0)",
       "INSERT INTO decks (id,title,tags) VALUES ('t1-bad','x','no-json')",
+      "INSERT INTO books (id,origin,status,title,chapter_count,char_count) VALUES ('t1-bad','default','x','x',1,1)",
+      "INSERT INTO books (id,origin,title,level,chapter_count,char_count) VALUES ('t1-bad','default','x','C1',1,1)",
     ];
     for (const statement of invalid) {
       try { sql(statement); assert.fail(`Accepted invalid statement: ${statement}`); }

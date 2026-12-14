@@ -22,3 +22,11 @@ export async function optionalUser(c, next) {
   }
   await next();
 }
+
+// Administracion: correos de la variable ADMIN_EMAILS (separados por coma, sin distinguir mayusculas).
+export const isAdmin = (env, email) => (env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean).includes(String(email || '').toLowerCase());
+// Siempre despues de requireUser.
+export async function requireAdmin(c, next) {
+  if (!isAdmin(c.env, c.get('user')?.email)) return c.json({ error: 'forbidden' }, 403);
+  await next();
+}
