@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import { requireUser } from '../middleware/requireUser.js';
 import { parseUpload } from '../lib/upload.js';
 import { sendAiError } from '../services/ai/gateway.js';
-import { aiDefine, aiTranslate, aiCapture, aiReading } from '../services/ai/tasks.js';
+import { aiDefine, aiTranslate, aiCapture, aiReading, aiPronounce } from '../services/ai/tasks.js';
+import { fetchCaptions, VIDEO_ID_RE } from '../lib/youtube.js';
 
 const routes = new Hono();
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
@@ -38,6 +39,29 @@ routes.post('/translate', requireUser, async (c) => {
   try {
     return c.json(await aiTranslate(c, lines.map((l) => l.trim())));
   } catch (e) { return sendAiError(c, e, '/api/translate'); }
+});
+
+// Modo preciso del acompanante: Whisper sobre un tramo corto (<= 15 s). Cuenta en el tope de pronunciacion; el audio no se guarda.
+routes.post('/transcribe', requireUser, async (c) => {
+  const upload = await parseUpload(c, 'audio');
+  if (upload.error) return c.json({ error: upload.error }, upload.status);
+  try {
+    const { text, duration } = await aiPronounce(c, { buffer: upload.buffer, mime: upload.file.type });
+    if (duration > 15.5) return c.json({ error: 'too_long' }, 400);
+    if (!text) return c.json({ error: 'no_speech' }, 422);
+    return c.json({ text, duration });
+  } catch (e) { return sendAiError(c, e, '/api/transcribe'); }
+});
+
+// Subtitulos en ingles de un video de YouTube (sin IA). El espanol lo pide la app a /api/translate.
+routes.get('/youtube/captions', requireUser, async (c) => {
+  const v = c.req.query('v') || '';
+  if (!VIDEO_ID_RE.test(v)) return c.json({ error: 'bad_request' }, 400);
+  const out = await fetchCaptions(v);
+  if (out.error === 'fetch_failed') return c.json(out, 502);
+  if (out.error === 'unavailable') return c.json(out, 404);
+  if (out.error) return c.json(out, 422);
+  return c.json(out);
 });
 
 routes.post('/capture/photo', requireUser, async (c) => {

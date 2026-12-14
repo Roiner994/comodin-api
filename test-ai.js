@@ -52,6 +52,23 @@ async function unit() {
   L.check('A2-4 Together (pago) queda al final', d[d.length - 1].id === 'together');
   const m = createLlm({ GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k', MISTRAL_API_KEY: 'k', GEMINI_API_KEY: 'k', TOGETHER_API_KEY: 'k' }).describe().map((p) => p.id).join();
   L.check('A2-4 Mistral (gratis) va después de OpenRouter y antes de Gemini', m === 'groq,openrouter,mistral,gemini,together', m);
+
+  // Ver tu serie: subtítulos de YouTube (sin red: fetch simulado).
+  const yt = await import('./src/lib/youtube.js');
+  const tracks = [{ languageCode: 'en', kind: 'asr' }, { languageCode: 'en-US' }, { languageCode: 'es' }];
+  L.check('Y-API pickEnglish: manual antes que automática', yt.pickEnglish(tracks).languageCode === 'en-US');
+  L.check('Y-API pickEnglish: solo español → null', yt.pickEnglish([{ languageCode: 'es' }]) === null);
+  const cues = yt.parseJson3({ events: [{ tStartMs: 2000, dDurationMs: 1000, segs: [{ utf8: 'Hello ' }, { utf8: 'there' }] }, { tStartMs: 500, dDurationMs: 100, segs: [{ utf8: '♪' }] }, { tStartMs: 0, dDurationMs: 900, segs: [{ utf8: 'Hi' }] }, { tStartMs: 9 }] });
+  L.check('Y-API parseJson3: ordena, une segmentos y descarta lo sin letras', JSON.stringify(cues) === JSON.stringify([{ start: 0, end: 0.9, text: 'Hi' }, { start: 2, end: 3, text: 'Hello there' }]), JSON.stringify(cues));
+  const fake = (player, timedtext) => async (url) => (/youtubei/.test(url) ? { ok: true, json: async () => player } : { ok: true, text: async () => timedtext });
+  const okPlayer = { playabilityStatus: { status: 'OK' }, videoDetails: { title: 'T' }, captions: { playerCaptionsTracklistRenderer: { captionTracks: [{ languageCode: 'en-US', baseUrl: 'https://www.youtube.com/api/timedtext?v=x' }] } } };
+  const good = await yt.fetchCaptions('abcdefghijk', fake(okPlayer, JSON.stringify({ events: [{ tStartMs: 0, dDurationMs: 1000, segs: [{ utf8: 'Hi' }] }] })));
+  L.check('Y-API fetchCaptions: devuelve título, pista y líneas', good.title === 'T' && good.track.lang === 'en-US' && good.cues.length === 1, JSON.stringify(good));
+  const none = await yt.fetchCaptions('abcdefghijk', fake({ playabilityStatus: { status: 'OK' } }, ''));
+  const es = await yt.fetchCaptions('abcdefghijk', fake({ playabilityStatus: { status: 'OK' }, captions: { playerCaptionsTracklistRenderer: { captionTracks: [{ languageCode: 'es', baseUrl: 'https://www.youtube.com/x' }] } } }, ''));
+  const bad = await yt.fetchCaptions('abcdefghijk', fake({ playabilityStatus: { status: 'UNPLAYABLE' } }, ''));
+  const evil = await yt.fetchCaptions('abcdefghijk', fake({ ...okPlayer, captions: { playerCaptionsTracklistRenderer: { captionTracks: [{ languageCode: 'en', baseUrl: 'https://evil.example/x' }] } } }, '{}'));
+  L.check('Y-API errores: sin pistas, sin inglés, no disponible, host ajeno', none.error === 'no_captions' && es.error === 'no_english' && bad.error === 'unavailable' && evil.error === 'fetch_failed', [none.error, es.error, bad.error, evil.error].join());
 }
 
 (async () => {
@@ -141,6 +158,18 @@ async function unit() {
     const pr = await a('/api/pronunciation', { token: U7.token, form: audioForm() });
     const c7 = await calls();
     L.check('A2-2 Groq Whisper falla → responde Whisper de Workers AI', pr.status === 200 && pr.body.score === 100 && c7.map((c) => c.provider).join() === 'groq,workers_ai' && /whisper-large-v3-turbo/.test(c7[1].path), `${pr.status} ${JSON.stringify(pr.body)}`);
+
+    // Ver tu serie: modo preciso (/api/transcribe) y validación de /api/youtube/captions
+    await reset();
+    const UT = await newUser();
+    const tr = await a('/api/transcribe', { token: UT.token, form: audioForm() });
+    L.check('Acompañante: /api/transcribe devuelve el texto de Whisper', tr.status === 200 && /recommend a good place/.test(tr.body.text) && tr.body.duration === 3, `${tr.status} ${JSON.stringify(tr.body)}`);
+    const trAnon = await a('/api/transcribe', { form: audioForm() });
+    L.check('Acompañante: /api/transcribe sin sesión → 401', trAnon.status === 401, String(trAnon.status));
+    const ytBad = await a('/api/youtube/captions?v=nope', { method: 'GET', token: UT.token });
+    L.check('YouTube: id inválido → 400', ytBad.status === 400, String(ytBad.status));
+    const ytAnon = await a('/api/youtube/captions?v=abcdefghijk', { method: 'GET' });
+    L.check('YouTube: sin sesión → 401', ytAnon.status === 401, String(ytAnon.status));
 
     // A2-3: foto con respaldo
     await reset(); await config({ fail: { 'groq:vision': 500 } });
