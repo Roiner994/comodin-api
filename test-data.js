@@ -31,6 +31,10 @@ function sql(query, params = []) {
     x = await req(ta, `/cards/${card.id}`, 'PATCH', {status:'review', interval:4, ease_factor:2.1});
     const foreignCreate = await req(tb, '/cards', 'POST', {deck_id:da.id, front_word:'robo'}), publicCards = await req(tb, `/cards?deck_id=${da.id}`), all = await req(tb, '/cards?all=1');
     L.check('T3b-2 tarjetas propias, públicas y SRS', x.body.interval === 4 && x.body.status === 'review' && Array.isArray(x.body.examples) && foreignCreate.status === 404 && publicCards.body.some(v => v.id === card.id) && all.body.length === 0);
+    const withSrc = await req(ta, '/cards', 'POST', {deck_id:da.id, front_word:'src', examples:[], source_url:'https://www.youtube.com/watch?v=abcdefghijk&t=42s'});
+    const badSrc = await req(ta, '/cards', 'POST', {deck_id:da.id, front_word:'src2', source_url:'javascript:alert(1)'});
+    L.check('Ver tu serie: source_url (https) se guarda y uno ajeno a http(s) se rechaza', withSrc.status === 200 && withSrc.body.source_url === 'https://www.youtube.com/watch?v=abcdefghijk&t=42s' && badSrc.status === 400, `${withSrc.status} ${badSrc.status}`);
+    await req(ta, `/cards/${withSrc.body.id}`, 'DELETE');
     const foreignEdit = await req(tb, `/cards/${card.id}`, 'PATCH', {front_word:'robo'});
     L.check('T3b-2 tarjeta ajena no editable', foreignEdit.status === 404);
     const ids = [randomUUID(),randomUUID()], cards = Array.from({length:5}, (_,i) => ({id:randomUUID(),deck_id:ids[i%2],front_word:`word${i}`,examples:[]}));

@@ -9,7 +9,7 @@ const missing = (c) => c.json({ error: 'not_found' }, 404);
 const bodyOf = async (c) => { try { const v = await c.req.json(); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
 const ownDeck = (db, id, user) => db.prepare('SELECT id FROM decks WHERE id = ? AND user_id = ?').bind(id, user).first();
 const deckFields = ['title', 'is_public', 'daily_new_limit', 'tags'];
-const cardFields = ['front_word', 'definition', 'spanish_meaning', 'phonetic', 'examples', 'image_url', 'audio_url', 'audio_source', 'status', 'next_review_at', 'interval', 'ease_factor'];
+const cardFields = ['front_word', 'definition', 'spanish_meaning', 'phonetic', 'examples', 'image_url', 'audio_url', 'audio_source', 'status', 'next_review_at', 'interval', 'ease_factor', 'source_url'];
 const profileFields = ['current_streak', 'longest_streak', 'last_completed_date', 'streak_shields_count', 'username', 'full_name', 'avatar_url'];
 const values = (body, fields) => fields.filter((key) => Object.hasOwn(body, key));
 const valid = (body, keys) => keys.every((k) => {
@@ -19,6 +19,7 @@ const valid = (body, keys) => keys.every((k) => {
   if (['daily_new_limit'].includes(k)) return v === null || (Number.isInteger(v) && v >= 1 && v <= 100);
   if (['interval', 'current_streak', 'longest_streak', 'streak_shields_count'].includes(k)) return Number.isInteger(v) && v >= 0;
   if (k === 'ease_factor') return typeof v === 'number' && Number.isFinite(v);
+  if (k === 'source_url') return v === null || (typeof v === 'string' && v.length <= 500 && /^https?:\/\//i.test(v));
   if (k === 'status') return ['new', 'learning', 'review', 'mastered'].includes(v);
   if (['title', 'front_word', 'definition', 'spanish_meaning', 'audio_source'].includes(k)) return typeof v === 'string' && (k !== 'title' && k !== 'front_word' || !!v.trim());
   return v === null || typeof v === 'string';
