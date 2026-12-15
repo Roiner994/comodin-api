@@ -22,6 +22,8 @@ const upload = (token, extra = {}) => call('/api/books', { token, json: { title:
 async function main() {
   const build = execFileSync('node', ['scripts/build-books-sql.mjs', '--check'], { encoding: 'utf8' });
   L.check('L-2 la migración de libros por defecto coincide con data/books', /^OK: \d+ libros/.test(build), build.trim());
+  const buildCovers = execFileSync('node', ['scripts/build-book-covers-sql.mjs', '--check'], { encoding: 'utf8' });
+  L.check('portada: la migración de portadas coincide con data/books/covers', buildCovers.trim() === 'OK', buildCovers.trim());
   const child = process.env.API_URL ? null : await L.startApi(port, vars);
   const ids = [], bookIds = [];
   try {
@@ -106,6 +108,29 @@ async function main() {
     const bSees = await get(b.token, `/${up.body.id}`);
     const catAfter = await get(b.token, '/catalog');
     L.check('L-6 otro usuario no lo ve (ni en el catálogo)', bSees.status === 404 && !catAfter.body.some((x) => x.id === up.body.id));
+
+    // ---- Portadas con imagen ----
+    const jpg = fs.readFileSync('data/books/covers/the-lost-key.jpg');
+    const withCover = await upload(a.token, { title: 'Con portada', cover_image: jpg.toString('base64') });
+    bookIds.push(withCover.body.id);
+    const coverRes = await fetch(`${base}/api/books/${withCover.body.id}/cover`);
+    const coverBytes = Buffer.from(await coverRes.arrayBuffer());
+    const coverBook = await get(a.token, `/${withCover.body.id}`);
+    L.check('portada: subir con imagen → has_cover y la imagen se sirve sin sesión', withCover.status === 200 && coverBook.body.has_cover === true && coverRes.status === 200
+      && coverRes.headers.get('content-type') === 'image/jpeg' && coverBytes.equals(jpg));
+    const badCover = await upload(a.token, { title: 'Portada rota', cover_image: 'esto no es una imagen' });
+    bookIds.push(badCover.body.id);
+    const badCoverGet = await fetch(`${base}/api/books/${badCover.body.id}/cover`);
+    L.check('portada: una imagen inválida se ignora y el libro se crea igual', badCover.status === 200 && (await get(a.token, `/${badCover.body.id}`)).body.has_cover === false && badCoverGet.status === 404);
+    const hugeCover = await upload(a.token, { title: 'Portada enorme', cover_image: '/9j/' + 'A'.repeat(160000) });
+    bookIds.push(hugeCover.body.id);
+    L.check('portada: una imagen de más de 150.000 caracteres se ignora', hugeCover.status === 200 && (await get(a.token, `/${hugeCover.body.id}`)).body.has_cover === false);
+    const defaults = fs.readdirSync('data/books/covers').filter((f) => f.endsWith('.jpg')).map((f) => 'default-' + f.replace('.jpg', ''));
+    const catCovers = await get(undefined, '/catalog');
+    L.check('portada: los libros por defecto con imagen la anuncian y la sirven', defaults.length >= 3 && defaults.every((id) => catCovers.body.find((x) => x.id === id)?.has_cover === true)
+      && (await fetch(`${base}/api/books/${defaults[0]}/cover`)).status === 200);
+    const delCover = await call(`/api/books/${withCover.body.id}`, { method: 'DELETE', token: a.token });
+    L.check('portada: al borrar el libro se borra su imagen', delCover.status === 200 && sql('SELECT count(*) FROM book_covers WHERE book_id = ?', [withCover.body.id])[0][0] === 0);
     const noChapters = await upload(a.token, { chapters: [] }), longChapter = await upload(a.token, { chapters: [{ title: 'x', body: 'y'.repeat(20001) }] });
     const noTitle = await upload(a.token, { title: '  ' }), badFormat = await upload(a.token, { source_format: 'doc' }), badLevel = await upload(a.token, { level: 'C1' });
     L.check('L-7 cuerpo inválido → 400', [noChapters, longChapter, noTitle, badFormat, badLevel].every((r) => r.status === 400), [noChapters, longChapter, noTitle, badFormat, badLevel].map((r) => r.status).join());

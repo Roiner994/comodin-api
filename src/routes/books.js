@@ -22,7 +22,7 @@ const canRead = (b, user, admin) => b.origin === 'default' || b.status === 'appr
   || (!!user && (b.owner_id === user.id || (admin && ['pending_review', 'hidden_by_report'].includes(b.status))));
 
 const summary = (b, progress) => ({
-  id: b.id, title: b.title, author: b.author, description: b.description, level: b.level, cover: b.cover,
+  id: b.id, title: b.title, author: b.author, description: b.description, level: b.level, cover: b.cover, has_cover: !!b.has_cover,
   origin: b.origin, status: b.status, chapter_count: b.chapter_count, char_count: b.char_count,
   likes_count: b.likes_count, adds_count: b.adds_count,
   progress: progress ? { chapter_idx: progress.chapter_idx, position: progress.position } : null,
@@ -104,6 +104,15 @@ routes.get('/review', requireUser, requireAdmin, async (c) => {
 
 // ---------- Subir y borrar ----------
 
+// Portada opcional (JPEG o PNG en base64, ya reducida por la app). Si no sirve, se ignora: nunca bloquea el libro.
+const MAX_COVER_CHARS = 150000;
+const coverMime = (data) => {
+  if (typeof data !== 'string' || !data || data.length > MAX_COVER_CHARS || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return null;
+  if (data.startsWith('/9j/')) return 'image/jpeg';
+  if (data.startsWith('iVBORw0KGgo')) return 'image/png';
+  return null;
+};
+
 const validUpload = (b) => {
   if (!b || typeof b.title !== 'string' || !b.title.trim() || b.title.trim().length > 120) return false;
   if (b.author != null && (typeof b.author !== 'string' || b.author.length > 120)) return false;
@@ -131,6 +140,11 @@ routes.post('/', requireUser, async (c) => {
   const cover = COVERS[[...id].reduce((n, ch) => n + ch.charCodeAt(0), 0) % COVERS.length];
   const statements = [db.prepare(`INSERT INTO books (id, owner_id, origin, status, title, author, level, cover, source_format, chapter_count, char_count)
     VALUES (?, ?, 'user', 'private', ?, ?, ?, ?, ?, ?, ?)`).bind(id, user.id, b.title.trim(), (b.author ?? '').trim(), b.level ?? null, cover, b.source_format, b.chapters.length, total)];
+  const mime = coverMime(b.cover_image);
+  if (mime) {
+    statements.push(db.prepare('INSERT INTO book_covers (book_id, mime, data) VALUES (?, ?, ?)').bind(id, mime, b.cover_image));
+    statements.push(db.prepare('UPDATE books SET has_cover = 1 WHERE id = ?').bind(id));
+  }
   // 5 parametros por fila x 20 filas = 100, el tope de D1 por sentencia.
   for (let i = 0; i < b.chapters.length; i += 20) {
     const slice = b.chapters.slice(i, i + 20);
@@ -147,6 +161,14 @@ routes.delete('/:id', requireUser, async (c) => {
 });
 
 // ---------- Ficha, capitulos, progreso, mazo ----------
+
+// La imagen de la portada es publica: el id es un UUID y la imagen es chica. Se guarda en cache un dia.
+routes.get('/:id/cover', async (c) => {
+  const row = await c.env.DB.prepare('SELECT mime, data FROM book_covers WHERE book_id = ?').bind(c.req.param('id')).first();
+  if (!row) return missing(c);
+  const bin = Uint8Array.from(atob(row.data), (ch) => ch.charCodeAt(0));
+  return new Response(bin, { headers: { 'Content-Type': row.mime, 'Cache-Control': 'public, max-age=86400' } });
+});
 
 routes.get('/:id', optionalUser, async (c) => {
   const user = c.get('user'), db = c.env.DB, id = c.req.param('id');

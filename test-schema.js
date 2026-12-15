@@ -33,13 +33,14 @@ const expected = {
   ai_credit_ledger: 'id user_id delta reason kind note created_at',
   ai_provider_daily: 'day provider kind ok fail tokens_in tokens_out',
   ai_daily_usage: 'user_id day kind count',
-  books: 'id slug owner_id origin status title author description level cover source_format chapter_count char_count likes_count adds_count rights_declared_at submitted_at reviewed_at review_note created_at',
+  books: 'id slug owner_id origin status title author description level cover source_format chapter_count char_count likes_count adds_count rights_declared_at submitted_at reviewed_at review_note created_at has_cover',
   book_chapters: 'book_id idx title body char_count',
   book_progress: 'user_id book_id chapter_idx position updated_at',
   book_decks: 'user_id book_id deck_id updated_at',
   book_library: 'user_id book_id added_at',
   book_likes: 'book_id user_id created_at',
   book_reports: 'id book_id user_id reason note created_at resolved_at',
+  book_covers: 'book_id mime data',
 };
 
 (async () => {
