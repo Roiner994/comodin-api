@@ -58,7 +58,7 @@ routes.get('/cards', async (c) => {
     return c.json(results.map(cardFromRow));
   }
   if (!deck) return bad(c);
-  if (!await db.prepare('SELECT id FROM decks WHERE id = ? AND (user_id = ? OR is_public = 1)').bind(deck, user).first()) return missing(c);
+  if (!await db.prepare('SELECT id FROM decks WHERE id = ? AND (user_id = ? OR (is_public = 1 AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE ub.blocker_id = ? AND ub.blocked_id = decks.user_id)))').bind(deck, user, user).first()) return missing(c);
   const { results } = await db.prepare('SELECT * FROM cards WHERE deck_id = ? ORDER BY created_at DESC').bind(deck).all();
   return c.json(results.map(cardFromRow));
 });

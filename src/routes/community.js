@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { requireUser } from '../middleware/requireUser.js';
+import { requireUser, optionalUser } from '../middleware/requireUser.js';
 import { deckFromRow, cardFromRow } from '../db/rows.js';
 
 const community = new Hono();
@@ -15,25 +15,28 @@ const pagination = (c) => {
   const limit = parseInt(c.req.query('limit')) || 20;
   return [limit, (page - 1) * limit];
 };
+// Bloqueo: solo cuenta la sesion (nunca user_id de la query). Sin sesion se enlaza null y no filtra nada.
+const notBlocked = (col) => `NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE ub.blocker_id = ? AND ub.blocked_id = ${col})`;
+const viewer = (c) => c.get('user')?.id ?? null;
 async function liked(db, userId, deckId) {
   if (!userId) return false;
   return !!await db.prepare('SELECT 1 FROM deck_likes WHERE user_id = ? AND deck_id = ?').bind(userId, deckId).first();
 }
 
-community.get('/explore', async c => {
+community.get('/explore', optionalUser, async c => {
   try {
     const [limit, offset] = pagination(c);
-    const rows = await c.env.DB.prepare(`${joined} WHERE d.is_public = 1 ORDER BY d.likes_count DESC LIMIT ? OFFSET ?`).bind(limit, offset).all();
+    const rows = await c.env.DB.prepare(`${joined} WHERE d.is_public = 1 AND ${notBlocked('d.user_id')} ORDER BY d.likes_count DESC LIMIT ? OFFSET ?`).bind(viewer(c), limit, offset).all();
     return c.json(await Promise.all(rows.results.map(async row => ({ ...deck(row), liked_by_user: await liked(c.env.DB, c.req.query('user_id'), row.id) }))));
   } catch (error) { return c.json({ error: error.message }, 500); }
 });
 
-community.get('/people', async c => {
+community.get('/people', optionalUser, async c => {
   try {
     const [limit, offset] = pagination(c);
     const people = await c.env.DB.prepare(`SELECT p.id, p.username, p.avatar_url, p.full_name, p.current_streak FROM profiles p
-      WHERE EXISTS (SELECT 1 FROM decks d WHERE d.user_id = p.id AND d.is_public = 1)
-      ORDER BY p.current_streak DESC LIMIT ? OFFSET ?`).bind(limit, offset).all();
+      WHERE EXISTS (SELECT 1 FROM decks d WHERE d.user_id = p.id AND d.is_public = 1) AND ${notBlocked('p.id')}
+      ORDER BY p.current_streak DESC LIMIT ? OFFSET ?`).bind(viewer(c), limit, offset).all();
     const result = await Promise.all(people.results.map(async p => {
       const decks = await c.env.DB.prepare('SELECT id FROM decks WHERE user_id = ? AND is_public = 1').bind(p.id).all();
       return { id: p.id, username: p.username, avatar_url: p.avatar_url || null, current_streak: p.current_streak,
@@ -44,10 +47,11 @@ community.get('/people', async c => {
   } catch (error) { return c.json({ error: error.message }, 500); }
 });
 
-community.get('/person-decks', async c => {
+community.get('/person-decks', optionalUser, async c => {
   const userId = c.req.query('user_id');
   if (!userId) return c.json({ error: 'user_id is required' }, 400);
   try {
+    if (viewer(c) && await c.env.DB.prepare('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').bind(viewer(c), userId).first()) return c.json({ error: 'Person with public decks not found' }, 404);
     const p = await c.env.DB.prepare('SELECT id, username, full_name, avatar_url, current_streak FROM profiles WHERE id = ?').bind(userId).first();
     const rows = await c.env.DB.prepare(`SELECT id, title, user_id, created_at, is_public, likes_count, downloads_count, tags
       FROM decks WHERE user_id = ? AND is_public = 1`).bind(userId).all();
@@ -59,11 +63,11 @@ community.get('/person-decks', async c => {
   } catch (error) { return c.json({ error: error.message }, 500); }
 });
 
-community.get('/deck-preview', async c => {
+community.get('/deck-preview', optionalUser, async c => {
   const id = c.req.query('deck_id');
   if (!id) return c.json({ error: 'deck_id is required' }, 400);
   try {
-    const row = await c.env.DB.prepare(`${joined} WHERE d.id = ? AND d.is_public = 1`).bind(id).first();
+    const row = await c.env.DB.prepare(`${joined} WHERE d.id = ? AND d.is_public = 1 AND ${notBlocked('d.user_id')}`).bind(id, viewer(c)).first();
     if (!row) return c.json({ error: 'Public deck not found' }, 404);
     const cards = await c.env.DB.prepare(`SELECT id, front_word, definition, spanish_meaning, phonetic, examples, image_url, audio_url, audio_source, example_sentence
       FROM cards WHERE deck_id = ? ORDER BY created_at ASC`).bind(id).all();
@@ -76,7 +80,7 @@ community.post('/like', requireUser, async c => {
   if (!deck_id) return c.json({ error: 'deck_id and user_id required' }, 400);
   try {
     const db = c.env.DB, userId = c.get('user').id;
-    const exists = await db.prepare('SELECT id FROM decks WHERE id = ? AND (is_public = 1 OR user_id = ?)').bind(deck_id, userId).first();
+    const exists = await db.prepare(`SELECT id FROM decks WHERE id = ? AND (user_id = ? OR (is_public = 1 AND ${notBlocked('decks.user_id')}))`).bind(deck_id, userId, userId).first();
     if (!exists) return c.json({ error: 'not_found' }, 404);
     // Both branches are atomic: changes() carries the preceding statement's result.
     const result = await db.batch([
@@ -95,7 +99,7 @@ async function copy(c, fork) {
   if (!fork && (!Array.isArray(card_ids) || !card_ids.length)) return c.json({ error: 'card_ids must be a non-empty array' }, 400);
   try {
     const db = c.env.DB, userId = c.get('user').id;
-    const original = await db.prepare(`SELECT * FROM decks WHERE id = ? AND ${fork ? '(is_public = 1 OR user_id = ?)' : 'is_public = 1'}`).bind(...(fork ? [deck_id, userId] : [deck_id])).first();
+    const original = await db.prepare(`SELECT * FROM decks WHERE id = ? AND (${fork ? 'user_id = ? OR ' : ''}(is_public = 1 AND ${notBlocked('decks.user_id')}))`).bind(...(fork ? [deck_id, userId, userId] : [deck_id, userId])).first();
     if (!original) return c.json({ error: 'Public deck not found' }, 404);
     // Filtering IDs in JavaScript avoids interpolating arbitrary placeholders into SQL.
     const all = await db.prepare('SELECT * FROM cards WHERE deck_id = ?').bind(deck_id).all();
