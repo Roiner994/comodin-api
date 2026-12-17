@@ -20,8 +20,9 @@ const PASS = 'local-password-123';
 // Tablas con dueno (columna que apunta al usuario) y tablas sin dueno. Una tabla nueva sin clasificar hace fallar el test.
 const OWNED = { session: 'userId', account: 'userId', profiles: 'id', decks: 'user_id', deck_likes: 'user_id', pronunciation_attempts: 'user_id', ai_usage: 'user_id', readings: 'user_id',
   game_results: 'user_id', ai_daily_usage: 'user_id', ai_credits: 'user_id', ai_credit_ledger: 'user_id', mcp_rate: 'user_id', oauthClient: 'userId', oauthRefreshToken: 'userId',
-  oauthAccessToken: 'userId', oauthConsent: 'userId', community_reports: 'reporter_id', user_blocks: 'blocker_id', user_terms: 'user_id' };
-const OWNERLESS = ['user', 'verification', 'cards', 'ai_cache', 'ai_provider_daily', 'ai_prefill_words', 'jwks', 'oauthResource', 'oauthClientResource', 'oauthClientAssertion'];
+  oauthAccessToken: 'userId', oauthConsent: 'userId', community_reports: 'reporter_id', user_blocks: 'blocker_id', user_terms: 'user_id',
+  books: 'owner_id', book_progress: 'user_id', book_decks: 'user_id', book_library: 'user_id', book_likes: 'user_id', book_reports: 'user_id' };
+const OWNERLESS = ['user', 'verification', 'cards', 'ai_cache', 'ai_provider_daily', 'ai_prefill_words', 'jwks', 'oauthResource', 'oauthClientResource', 'oauthClientAssertion', 'book_chapters', 'book_covers'];
 
 async function main() {
   const child = process.env.API_URL ? null : await L.startApi(port, vars);

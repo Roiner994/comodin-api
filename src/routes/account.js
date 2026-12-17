@@ -72,6 +72,7 @@ routes.post('/delete', async (c) => {
     // Un solo batch atomico. Lo que cuelga de "user" cae en cascada; lo explicito no depende de ello.
     await db.batch([
       db.prepare('UPDATE decks SET likes_count = MAX(likes_count - 1, 0) WHERE id IN (SELECT deck_id FROM deck_likes WHERE user_id = ?1) AND user_id IS NOT ?1').bind(id),
+      db.prepare('UPDATE books SET likes_count = MAX(likes_count - 1, 0) WHERE id IN (SELECT book_id FROM book_likes WHERE user_id = ?1) AND owner_id IS NOT ?1').bind(id),
       db.prepare('DELETE FROM community_reports WHERE reporter_id = ?1 OR target_user_id = ?1').bind(id),
       db.prepare('DELETE FROM user_blocks WHERE blocker_id = ?1 OR blocked_id = ?1').bind(id),
       db.prepare('DELETE FROM user_terms WHERE user_id = ?').bind(id),
