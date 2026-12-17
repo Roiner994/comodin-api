@@ -2,7 +2,7 @@
 // Gemini y Workers AI (POST /workers-ai/run/<modelo>). Se controla con /__mock/*.
 const http = require('node:http');
 
-const state = { fail: {}, bad: [], skip: [], invalidKeys: [], quotaKeys: [], calls: [], whisperText: 'Could you recommend a good place to eat' };
+const state = { fail: {}, bad: [], skip: [], invalidKeys: [], quotaKeys: [], calls: [], whisperText: 'Could you recommend a good place to eat', whisperSegments: null, subtitleText: null };
 
 const WORDS150 = Array.from({ length: 150 }, (_, i) => `word${i}`).join(' ');
 
@@ -31,6 +31,7 @@ function respond(system, user, extra = {}) {
     return { title: 'A reading', text: `${words.split(', ').join(' ')} ${WORDS150}`, used_words: words.split(', '),
       questions: [0, 1, 2].map((i) => ({ question: `Q${i}?`, options: ['a', 'b', 'c'], answer_index: 0 })) };
   }
+  if (/SOLO el bloque de subtítulo/.test(extra.prompt || '')) return { text: state.subtitleText ?? "I can't believe you did that." };
   if (/Transcribe exactamente/.test(extra.prompt || '')) return { text: 'The old lighthouse stands on the cliff above the sea.' };
   if (/profesor de inglés/.test(system)) return { candidates: [{ word: 'lighthouse', spanish_meaning: 'faro', sentence: 'The old lighthouse stands on the cliff above the sea.' }] };
   if (/coach de pronunciación/.test(system)) return { tip: 'Practica la palabra despacio.' };
@@ -59,8 +60,8 @@ const server = http.createServer(async (req, res) => {
   const ctype = req.headers['content-type'] || '';
   const body = /json/.test(ctype) && raw.length ? JSON.parse(raw.toString()) : null;
 
-  if (path === '/__mock/reset') { state.fail = {}; state.bad = []; state.skip = []; state.invalidKeys = []; state.quotaKeys = []; state.calls = []; state.whisperText = 'Could you recommend a good place to eat'; return json(res, 200, { ok: true }); }
-  if (path === '/__mock/config') { Object.assign(state, { fail: body.fail ?? state.fail, bad: (body.bad ?? state.bad).map((w) => w.toLowerCase()), skip: (body.skip ?? state.skip).map((w) => w.toLowerCase()), whisperText: body.whisperText ?? state.whisperText, invalidKeys: body.invalidKeys ?? state.invalidKeys, quotaKeys: body.quotaKeys ?? state.quotaKeys }); return json(res, 200, { ok: true }); }
+  if (path === '/__mock/reset') { state.fail = {}; state.bad = []; state.skip = []; state.invalidKeys = []; state.quotaKeys = []; state.calls = []; state.whisperText = 'Could you recommend a good place to eat'; state.whisperSegments = null; state.subtitleText = null; return json(res, 200, { ok: true }); }
+  if (path === '/__mock/config') { Object.assign(state, { fail: body.fail ?? state.fail, bad: (body.bad ?? state.bad).map((w) => w.toLowerCase()), skip: (body.skip ?? state.skip).map((w) => w.toLowerCase()), whisperText: body.whisperText ?? state.whisperText, whisperSegments: body.whisperSegments ?? state.whisperSegments, subtitleText: body.subtitleText ?? state.subtitleText, invalidKeys: body.invalidKeys ?? state.invalidKeys, quotaKeys: body.quotaKeys ?? state.quotaKeys }); return json(res, 200, { ok: true }); }
   if (path === '/__mock/calls') return json(res, 200, { calls: state.calls });
 
   const m = path.match(/^\/(groq|openrouter|mistral|together|gemini|workers-ai)\//);
@@ -91,7 +92,7 @@ const server = http.createServer(async (req, res) => {
     if (problem) return json(res, problem[0], problem[1]);
     const status = failFor(provider, 'audio');
     if (status) return json(res, status, { error: 'mock failure' });
-    const result = { text: ` ${state.whisperText}`, segments: [{ text: ` ${state.whisperText}`, no_speech_prob: 0.01 }], duration: 3 };
+    const result = { text: ` ${state.whisperText}`, segments: state.whisperSegments || [{ text: ` ${state.whisperText}`, no_speech_prob: 0.01 }], duration: 3 };
     if (provider === 'workers_ai') return json(res, 200, { text: result.text, segments: result.segments, transcription_info: { duration: 3 } });
     return json(res, 200, result);
   }

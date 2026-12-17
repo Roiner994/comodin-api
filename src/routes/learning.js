@@ -46,10 +46,10 @@ routes.post('/transcribe', requireUser, async (c) => {
   const upload = await parseUpload(c, 'audio');
   if (upload.error) return c.json({ error: upload.error }, upload.status);
   try {
-    const { text, duration } = await aiPronounce(c, { buffer: upload.buffer, mime: upload.file.type });
+    const { text, duration, doubtful, doubt_reason } = await aiPronounce(c, { buffer: upload.buffer, mime: upload.file.type });
     if (duration > 15.5) return c.json({ error: 'too_long' }, 400);
     if (!text) return c.json({ error: 'no_speech' }, 422);
-    return c.json({ text, duration });
+    return c.json({ text, duration, doubtful, doubt_reason });
   } catch (e) { return sendAiError(c, e, '/api/transcribe'); }
 });
 
@@ -69,12 +69,14 @@ routes.post('/capture/photo', requireUser, async (c) => {
   if (upload.error) return c.json({ error: upload.error }, upload.status);
   const { file, buffer, body } = upload;
   if (!IMAGE_TYPES.includes(file.type) || !looksLikeImage(buffer, file.type)) return c.json({ error: 'bad_upload' }, 400);
+  const mode = body.mode === undefined || body.mode === '' ? 'photo' : body.mode;
+  if (mode !== 'photo' && mode !== 'subtitle') return c.json({ error: 'bad_upload' }, 400);
   let knownWords = [];
-  if (body.known_words) {
+  if (mode === 'photo' && body.known_words) {
     try { knownWords = strList(JSON.parse(body.known_words), 60, 500); } catch { return c.json({ error: 'bad_upload' }, 400); }
   }
   try {
-    return c.json(await aiCapture(c, { buffer, mimeType: file.type, knownWords }));
+    return c.json(await aiCapture(c, { buffer, mimeType: file.type, knownWords, mode }));
   } catch (e) { return sendAiError(c, e, '/api/capture/photo'); }
 });
 
