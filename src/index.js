@@ -2,6 +2,8 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import extensionAuth from './routes/extension-auth.js';
 import extension from './routes/extension.js';
+import account from './routes/account.js';
+import safety from './routes/safety.js';
 import learning from './routes/learning.js';
 import community from './routes/community.js';
 import legacy from './routes/legacy.js';
@@ -20,6 +22,8 @@ app.use('/api/*', (c, next) => cors({
   credentials: true, exposeHeaders: ['set-auth-token'], allowHeaders: ['Content-Type', 'Authorization', 'X-AI-Provider', 'X-AI-Key'],
 })(c, next));
 app.route('/api/extension', extensionAuth);
+app.route('/api/account', account);
+app.route('/api', safety);
 app.route('/api', learning);
 app.route('/api', extension);
 app.route('/api/community', community);
