@@ -4,7 +4,8 @@
 // La transcripcion la hace llmService (Groq Whisper y respaldo de Workers AI); aqui solo se interpreta.
 async function transcribe(buffer, mimetype, llm = require('./llmService')) {
   const json = await llm.transcribe(buffer, mimetype);
-  return { text: textFromWhisper(json), duration: Number(json.duration) || 0 };
+  const text = textFromWhisper(json);
+  return { text, duration: Number(json.duration) || 0, ...assessDoubt(json, text) };
 }
 
 // Whisper inventa palabras ante silencio o ruido (" you", " ."). Se descartan los segmentos que el
@@ -17,6 +18,53 @@ function textFromWhisper(json) {
     ? segments.filter((s) => !(Number(s.no_speech_prob) > NO_SPEECH_THRESHOLD)).map((s) => s.text || '').join('')
     : json?.text || '';
   return /[a-z0-9]/i.test(text) ? text.trim() : '';
+}
+
+// ── Transcripcion dudosa (Ver tu serie, S-19) ─────────────────────────────────────────────────
+// Con gente hablando cerca, Whisper "inventa" frases con confianza. Ajustado con las 40 grabaciones de
+// docs/informes/acompanante/d1-datos (ver informe-api.html). Senales por segmento: no_speech_prob,
+// avg_logprob y compression_ratio (Workers AI y Groq las entregan); mas una revision de texto de frases
+// repetidas en bucle, que Whisper produce al alucinar.
+const DOUBT = {
+  noSpeechProb: 0.6,        // mismo corte que textFromWhisper: un segmento asi se descarta
+  noSpeechShare: 0.5,       // fraccion del audio descartada como "sin voz" para dudar de todo el tramo
+  avgLogprob: -0.75,        // promedio ponderado por duracion; Whisper usa -1.0 para reintentar, aqui se exige mas
+  compressionRatio: 2.4,    // el corte estandar de Whisper para texto repetitivo
+};
+
+const wordsOf = (t) => String(t || '').toLowerCase().replace(/[’‘`]/g, "'").replace(/[^a-z0-9'\s]/g, ' ').split(/\s+/).filter(Boolean);
+
+// Frase repetida seguida: 4+ palabras 2 veces, 2-3 palabras 3 veces o 1 palabra 5 veces.
+function hasLoop(text) {
+  const w = wordsOf(text);
+  const need = (len) => (len >= 4 ? 2 : len >= 2 ? 3 : 5);
+  for (let len = 1; len <= 12; len++) {
+    const reps = need(len);
+    for (let i = 0; i + len * reps <= w.length; i++) {
+      let ok = true;
+      for (let k = len; k < len * reps && ok; k++) if (w[i + k] !== w[i + (k % len)]) ok = false;
+      if (ok) return true;
+    }
+  }
+  return false;
+}
+
+function assessDoubt(json, text) {
+  const segments = Array.isArray(json?.segments) ? json.segments.filter((s) => s && typeof s === 'object') : [];
+  const dur = (s) => Math.max(0, (Number(s.end) || 0) - (Number(s.start) || 0)) || 1;
+  const total = segments.reduce((a, s) => a + dur(s), 0);
+  let reason = null;
+  if (segments.length && total > 0) {
+    const silent = segments.filter((s) => Number(s.no_speech_prob) > DOUBT.noSpeechProb).reduce((a, s) => a + dur(s), 0);
+    const withLp = segments.filter((s) => Number.isFinite(Number(s.avg_logprob)) && s.avg_logprob !== null);
+    const lpTotal = withLp.reduce((a, s) => a + dur(s), 0);
+    const meanLp = lpTotal > 0 ? withLp.reduce((a, s) => a + Number(s.avg_logprob) * dur(s), 0) / lpTotal : null;
+    if (silent / total >= DOUBT.noSpeechShare) reason = 'no_speech';
+    else if (segments.some((s) => Number(s.compression_ratio) > DOUBT.compressionRatio)) reason = 'compression';
+    else if (hasLoop(text)) reason = 'repetition';
+    else if (meanLp !== null && meanLp < DOUBT.avgLogprob) reason = 'low_confidence';
+  } else if (hasLoop(text)) reason = 'repetition';
+  return { doubtful: reason !== null, doubt_reason: reason };
 }
 
 const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
@@ -109,4 +157,4 @@ function compare(targetText, transcript) {
   return { score, words: words.map(({ text, status }) => ({ text, status })) };
 }
 
-module.exports = { transcribe, compare, textFromWhisper };
+module.exports = { transcribe, compare, textFromWhisper, assessDoubt, hasLoop, DOUBT };

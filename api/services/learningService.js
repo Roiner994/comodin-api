@@ -153,21 +153,26 @@ function sanitizeCandidates(raw, text, knownWords) {
   return out;
 }
 
-async function capturePhoto({ buffer, mimeType, knownWords = [] }, llm = llmService) {
+// Modo "subtitle" (Ver tu serie): solo el bloque de subtitulo, sin lo demas de la pantalla.
+const SUBTITLE_PROMPT = `Esta imagen es una foto de una pantalla (TV, computadora o cine) que muestra una escena con subtítulos. Transcribe SOLO el bloque de subtítulo: la línea o las dos líneas de diálogo en inglés, normalmente abajo y centradas. Deja fuera menús, barras de reproducción, logos, marcas de agua, títulos de canal, reloj y cualquier otro texto de la pantalla. Une las líneas del subtítulo en una sola con un espacio. No traduzcas ni agregues nada. Si no puedes distinguir un subtítulo, devuelve todo el texto en inglés legible. Si no hay texto legible en inglés, devuelve una cadena vacía. Responde SOLO un JSON válido: {"text": string}`;
+
+async function capturePhoto({ buffer, mimeType, knownWords = [], mode = 'photo' }, llm = llmService) {
+  const subtitle = mode === 'subtitle';
   // Paso 1: visión transcribe el texto en inglés.
   const text = await withRetry(async () => {
     const raw = await llm.generateVision({
-      prompt: `Transcribe exactamente el texto en inglés que se lee en esta imagen. Une en una sola línea las líneas de un mismo párrafo y separa los párrafos con una línea en blanco. No traduzcas ni agregues nada. Si no hay texto legible en inglés, devuelve una cadena vacía. Responde SOLO un JSON válido: {"text": string}`,
+      prompt: subtitle ? SUBTITLE_PROMPT : `Transcribe exactamente el texto en inglés que se lee en esta imagen. Une en una sola línea las líneas de un mismo párrafo y separa los párrafos con una línea en blanco. No traduzcas ni agregues nada. Si no hay texto legible en inglés, devuelve una cadena vacía. Responde SOLO un JSON válido: {"text": string}`,
       imageBuffer: buffer,
       mimeType,
       jsonMode: true,
     });
     if (!raw || typeof raw.text !== 'string') return null;
     // Un salto de línea suelto es solo el corte del renglón en la foto: se une; una línea en blanco separa párrafos.
-    const t = raw.text.replace(/\r/g, '').replace(/[ \t]*\n[ \t]*\n\s*/g, '\u0000').replace(/\s*\n\s*/g, ' ').replace(/\u0000/g, '\n\n').trim().slice(0, 6000);
+    const t = raw.text.replace(/\r/g, '').replace(/[ \t]*\n[ \t]*\n\s*/g, '\u0000').replace(/\s*\n\s*/g, ' ').replace(/\u0000/g, '\n\n').trim().slice(0, subtitle ? 600 : 6000);
     return t === '' ? { empty: true } : { text: t };
   });
   if (text.empty || wordCount(text.text) < 2) throw new NoTextError();
+  if (subtitle) return { text: text.text, mode: 'subtitle', candidates: [] };
 
   // Paso 2: elegir candidatos con un LLM de texto.
   const known = (knownWords || []).slice(0, 300);

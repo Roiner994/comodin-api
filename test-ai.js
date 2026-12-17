@@ -164,6 +164,23 @@ async function unit() {
     const UT = await newUser();
     const tr = await a('/api/transcribe', { token: UT.token, form: audioForm() });
     L.check('Acompañante: /api/transcribe devuelve el texto de Whisper', tr.status === 200 && /recommend a good place/.test(tr.body.text) && tr.body.duration === 3, `${tr.status} ${JSON.stringify(tr.body)}`);
+    // S-19: indicador de transcripción dudosa (solo se agregan campos; text y duration no cambian)
+    L.check('S-19 /api/transcribe agrega doubtful:false y doubt_reason:null en una transcripción limpia', tr.body.doubtful === false && tr.body.doubt_reason === null, JSON.stringify(tr.body));
+    const seg = (text, extra = {}) => ({ text, start: 0, end: 3, no_speech_prob: 0.01, avg_logprob: -0.2, compression_ratio: 1.3, ...extra });
+    const doubtCases = [
+      ['confianza baja', { whisperText: 'Hey you have seen what happened', whisperSegments: [seg(' Hey you have seen what happened', { avg_logprob: -0.9 })] }, 'low_confidence'],
+      ['frase en bucle', { whisperText: "I'm sorry. I'm sorry. I'm sorry.", whisperSegments: [seg(" I'm sorry. I'm sorry. I'm sorry.")] }, 'repetition'],
+      ['razón de compresión alta', { whisperText: 'Hello there my friend', whisperSegments: [seg(' Hello there my friend', { compression_ratio: 2.9 })] }, 'compression'],
+      ['mitad del audio sin voz', { whisperText: 'Come in', whisperSegments: [seg(' Come in'), seg(' you', { start: 3, end: 6, no_speech_prob: 0.9 })] }, 'no_speech'],
+    ];
+    for (const [name, cfg, reason] of doubtCases) {
+      await reset(); await config(cfg);
+      const d = await a('/api/transcribe', { token: (await newUser()).token, form: audioForm() });
+      L.check(`S-19 dudosa por ${name} → doubtful:true, doubt_reason:${reason}`, d.status === 200 && d.body.doubtful === true && d.body.doubt_reason === reason && typeof d.body.text === 'string' && d.body.duration === 3, `${d.status} ${JSON.stringify(d.body)}`);
+    }
+    await reset(); await config({ whisperText: 'Okay no no no', whisperSegments: [seg(' Okay no no no')] });
+    const okRep = await a('/api/transcribe', { token: (await newUser()).token, form: audioForm() });
+    L.check('S-19 «no no no» (habla normal) no es dudosa', okRep.status === 200 && okRep.body.doubtful === false, JSON.stringify(okRep.body));
     const trAnon = await a('/api/transcribe', { form: audioForm() });
     L.check('Acompañante: /api/transcribe sin sesión → 401', trAnon.status === 401, String(trAnon.status));
     const ytBad = await a('/api/youtube/captions?v=nope', { method: 'GET', token: UT.token });
@@ -178,6 +195,31 @@ async function unit() {
     const ph = await a('/api/capture/photo', { token: U8.token, form: L.imageForm(photo, 'image/jpeg', 'a.jpg') });
     const c8 = (await calls()).filter((c) => c.route === 'vision').map((c) => c.provider).join();
     L.check('A2-3 visión de Groq falla → responde Workers AI', ph.status === 200 && ph.body.candidates?.[0]?.word === 'lighthouse' && c8 === 'groq,workers_ai', `${ph.status} ${c8}`);
+
+    // S-25 / S-27: foto del subtítulo (mode=subtitle): solo texto, sin sugerencias, mismos errores y tope
+    await reset();
+    const US = await newUser();
+    const phSub = await a('/api/capture/photo', { token: US.token, form: L.imageForm(photo, 'image/jpeg', 'a.jpg', { mode: 'subtitle' }) });
+    const subCalls = await calls();
+    L.check('S-25 foto con mode=subtitle devuelve solo el texto: {text, mode, candidates:[]}', phSub.status === 200 && phSub.body.text === "I can't believe you did that." && phSub.body.mode === 'subtitle' && Array.isArray(phSub.body.candidates) && phSub.body.candidates.length === 0, `${phSub.status} ${JSON.stringify(phSub.body)}`);
+    L.check('S-25 mode=subtitle hace una sola llamada de IA (visión), sin el paso de sugerencias', subCalls.length === 1 && subCalls[0].route === 'vision', JSON.stringify(subCalls.map((c) => c.route)));
+    L.check('S-27 la instrucción de visión pide el bloque de subtítulo y deja fuera menús y logos', /SOLO el bloque de subtítulo/.test(JSON.stringify(subCalls[0].body)) && /menús/.test(JSON.stringify(subCalls[0].body)));
+    await reset();
+    const phNorm = await a('/api/capture/photo', { token: US.token, form: L.imageForm(photo, 'image/jpeg', 'a.jpg') });
+    const phExp = await a('/api/capture/photo', { token: US.token, form: L.imageForm(photo, 'image/jpeg', 'a.jpg', { mode: 'photo' }) });
+    L.check('S-25 sin el campo mode la foto responde como antes (text + candidates, sin clave mode)', phNorm.status === 200 && phNorm.body.candidates?.[0]?.word === 'lighthouse' && !('mode' in phNorm.body) && JSON.stringify(phNorm.body) === JSON.stringify(phExp.body), JSON.stringify(phNorm.body));
+    const phBadMode = await a('/api/capture/photo', { token: US.token, form: L.imageForm(photo, 'image/jpeg', 'a.jpg', { mode: 'otro' }) });
+    L.check('S-25 mode desconocido → 400 bad_upload', phBadMode.status === 400 && phBadMode.body.error === 'bad_upload', JSON.stringify(phBadMode.body));
+    await config({ subtitleText: '' });
+    const phNoText = await a('/api/capture/photo', { token: (await newUser()).token, form: L.imageForm(photo, 'image/jpeg', 'a.jpg', { mode: 'subtitle' }) });
+    L.check('S-25 mode=subtitle sin texto legible → 422 no_text', phNoText.status === 422 && phNoText.body.error === 'no_text', JSON.stringify(phNoText.body));
+    const phBadType = await a('/api/capture/photo', { token: US.token, form: L.imageForm(Buffer.from('texto plano'), 'text/plain', 'a.txt', { mode: 'subtitle' }) });
+    L.check('S-25 mode=subtitle con archivo que no es imagen → 400 bad_upload', phBadType.status === 400 && phBadType.body.error === 'bad_upload', JSON.stringify(phBadType.body));
+    const phBig = await a('/api/capture/photo', { token: US.token, form: L.imageForm(Buffer.concat([photo, Buffer.alloc(4.5 * 1024 * 1024)]), 'image/jpeg', 'big.jpg', { mode: 'subtitle' }) });
+    L.check('S-25 mode=subtitle con imagen de más de 4 MB → 413', phBig.status === 413, String(phBig.status));
+    const phAnon = await a('/api/capture/photo', { form: L.imageForm(photo, 'image/jpeg', 'a.jpg', { mode: 'subtitle' }) });
+    L.check('S-25 mode=subtitle sin sesión → 401', phAnon.status === 401, String(phAnon.status));
+    await config({ subtitleText: null });
 
     // OpenRouter salta entre modelos gratis: tanda de 3 saturada (429) -> segunda tanda; luego sigue la cadena
     await reset(); await config({ fail: { groq: 500, workers_ai: 500, openrouter: 429 } });
