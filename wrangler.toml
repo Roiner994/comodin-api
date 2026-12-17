@@ -28,3 +28,5 @@ port = 3055
 [vars]
 BETTER_AUTH_URL = "https://flashcardia-api.roiner123.workers.dev"
 APP_ORIGINS = "https://flashcardia.roiner123.workers.dev"
+# ADMIN_EMAILS (correos de administrador separados por coma): en produccion va como secreto (el repo es publico);
+# en local lo pasa scripts/dev-local.sh con --var. Sin valor aqui.
