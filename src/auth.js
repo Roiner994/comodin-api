@@ -1,5 +1,6 @@
 import { betterAuth } from 'better-auth';
 import { bearer } from 'better-auth/plugins';
+import { expo } from '@better-auth/expo';
 import { passwordHasher } from './password.js';
 import { mcpAuthPlugins } from './mcp/auth-plugins.js';
 
@@ -24,9 +25,10 @@ function buildAuth(env) {
     databaseHooks: { user: { create: { after: async (user) => {
       await env.DB.prepare('INSERT OR IGNORE INTO profiles (id, current_streak, longest_streak, streak_shields_count, full_name, avatar_url) VALUES (?,0,0,0,?,?)').bind(user.id, user.name || null, user.image || null).run();
     } } } },
-    plugins: [bearer(), ...mcpAuthPlugins(env)],
+    plugins: [bearer(), expo(), ...mcpAuthPlugins(env)],
     disabledPaths: ['/token'],
     advanced: { database: { generateId: () => crypto.randomUUID() } },
-    trustedOrigins: (env.APP_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean),
+    // `comodin://` es el esquema de la app nativa: Google vuelve ahí tras el ingreso en el navegador.
+    trustedOrigins: [...(env.APP_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean), 'comodin://'],
   });
 }

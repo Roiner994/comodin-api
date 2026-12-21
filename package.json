@@ -9,6 +9,7 @@
     "test:mcp": "node test-mcp.js"
   },
   "dependencies": {
+    "@better-auth/expo": "^1.7.31",
     "@better-auth/mcp": "^1.7.30",
     "@better-auth/oauth-provider": "^1.7.30",
     "@modelcontextprotocol/server": "^2.5.0",
