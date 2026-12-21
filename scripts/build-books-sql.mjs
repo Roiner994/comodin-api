@@ -5,6 +5,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 
 const dir = new URL('../data/books/', import.meta.url);
 const COVERS = ['ink', 'plum', 'moss', 'slate', 'clay', 'night'];
+// 0014 es anterior al renombre. Conservamos el autor original al generarla y 0021 lo corrige.
+const LEGACY_AUTHOR = { 'Comodín Stories': 'Flashcardia Stories' };
 const LEVELS = ['A2', 'B1', 'B2'];
 const fail = (slug, msg) => { console.error(`${slug}: ${msg}`); process.exit(2); };
 const q = (s) => `'${String(s).replaceAll("'", "''")}'`;
@@ -32,7 +34,7 @@ for (const file of files) {
     if (!c.title || typeof c.body !== 'string' || c.body.length < 200 || c.body.length > 20000) fail(slug, `capítulo ${i + 1}: título vacío o cuerpo fuera de 200–20.000 caracteres`);
     total += c.body.length;
   });
-  out.push(`INSERT OR IGNORE INTO books (id, slug, owner_id, origin, status, title, author, description, level, cover, chapter_count, char_count, created_at) VALUES (${q('default-' + slug)}, ${q(slug)}, NULL, 'default', 'approved', ${q(b.title)}, ${q(b.author)}, ${q(b.description)}, ${q(b.level)}, ${q(b.cover)}, ${b.chapters.length}, ${total}, '2026-12-14T00:00:00.000Z');`);
+  out.push(`INSERT OR IGNORE INTO books (id, slug, owner_id, origin, status, title, author, description, level, cover, chapter_count, char_count, created_at) VALUES (${q('default-' + slug)}, ${q(slug)}, NULL, 'default', 'approved', ${q(b.title)}, ${q(LEGACY_AUTHOR[b.author] ?? b.author)}, ${q(b.description)}, ${q(b.level)}, ${q(b.cover)}, ${b.chapters.length}, ${total}, '2026-12-14T00:00:00.000Z');`);
   b.chapters.forEach((c, i) => {
     out.push(`INSERT OR IGNORE INTO book_chapters (book_id, idx, title, body, char_count) VALUES (${q('default-' + slug)}, ${i}, ${q(c.title)}, ${q(c.body)}, ${c.body.length});`);
   });

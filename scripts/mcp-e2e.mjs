@@ -39,7 +39,7 @@ async function connect(creds) {
   let info, tokens, verifier, callback;
   const provider = {
     get redirectUrl() { return redirect; },
-    get clientMetadata() { return { client_name: 'mcp-e2e', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', application_type: 'native', scope: 'openid profile email offline_access flashcardia' }; },
+    get clientMetadata() { return { client_name: 'mcp-e2e', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', application_type: 'native', scope: 'openid profile email offline_access comodin' }; },
     clientInformation: () => info, saveClientInformation: (i) => { info = i; },
     tokens: () => tokens, saveTokens: (t) => { tokens = t; },
     saveCodeVerifier: (v) => { verifier = v; }, codeVerifier: () => verifier,

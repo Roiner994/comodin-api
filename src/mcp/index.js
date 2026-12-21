@@ -51,7 +51,7 @@ mcpApp.all('/mcp', async (c) => {
       return new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': String(60 - Math.floor((Date.now() / 1000) % 60)) } });
     }
     return createMcpHandler(() => buildServer(env.DB, userId)).fetch(request);
-  }, { resource: mcpResource(env), requiredScopes: ['flashcardia'] });
+  }, { resource: mcpResource(env), requiredScopes: ['comodin'] });
   return guarded(req);
 });
 

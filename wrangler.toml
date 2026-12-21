@@ -1,18 +1,19 @@
-name = "flashcardia-api"
+name = "comodin-api"
 main = "src/index.js"
 compatibility_date = "2025-09-01"
 compatibility_flags = ["nodejs_compat"]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "flashcardia"
-database_id = "0b03b0c8-949e-4423-b4bc-aec389f3868b"
-preview_database_id = "local-flashcardia"
+database_name = "comodin"
+# El coordinador crea la base en producción. En local no se usa este ID.
+database_id = "PENDIENTE-crear-con-wrangler-d1-create"
+preview_database_id = "local-comodin"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
 binding = "MEDIA"
-bucket_name = "flashcardia-media"
+bucket_name = "comodin-media"
 
 [ai]
 binding = "AI"
@@ -26,7 +27,7 @@ port = 3055
 
 # Producción (cuenta de Roiner). En local, dev-local.sh los pisa con --var.
 [vars]
-BETTER_AUTH_URL = "https://flashcardia-api.roiner123.workers.dev"
-APP_ORIGINS = "https://flashcardia.roiner123.workers.dev"
+BETTER_AUTH_URL = "https://comodin-api.roiner123.workers.dev"
+APP_ORIGINS = "https://comodin.roiner123.workers.dev,https://comodin-app.vercel.app"
 # ADMIN_EMAILS (correos de administrador separados por coma): en produccion va como secreto (el repo es publico);
 # en local lo pasa scripts/dev-local.sh con --var. Sin valor aqui.

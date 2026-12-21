@@ -10,7 +10,7 @@ function sql(query, params = []) {
 }
 (async () => {
   process.env.TEST_WRANGLER_ENV_FILE = '/dev/null';
-  execFileSync('npx', ['--no-install', 'wrangler', 'd1', 'migrations', 'apply', 'flashcardia', '--local'], { stdio: 'ignore', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+  execFileSync('npx', ['--no-install', 'wrangler', 'd1', 'migrations', 'apply', 'comodin', '--local'], { stdio: 'ignore', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
   const child = await L.startApi(3056);
   try {
   const { attemptFromRow } = await import('./src/db/rows.js');

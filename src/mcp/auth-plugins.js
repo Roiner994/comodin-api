@@ -9,7 +9,7 @@ export const mcpAuthPlugins = (env) => [
     resource: mcpResource(env),
     loginPage: '/conectar/ingresar',
     consentPage: '/conectar/permitir',
-    scopes: ['openid', 'profile', 'email', 'offline_access', 'flashcardia'],
+    scopes: ['openid', 'profile', 'email', 'offline_access', 'comodin'],
     refreshTokenReuseInterval: 0, // un refresh token rotado no se puede reusar (invalid_grant)
     allowDynamicClientRegistration: true,
     allowUnauthenticatedClientRegistration: true,

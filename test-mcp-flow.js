@@ -10,7 +10,7 @@ function makeJar() {
   };
 }
 
-async function oauthLogin(base, { email, password, scope = 'openid profile email offline_access flashcardia', resource = `${base}/mcp`, redirect = 'http://127.0.0.1:9/cb' }) {
+async function oauthLogin(base, { email, password, scope = 'openid profile email offline_access comodin', resource = `${base}/mcp`, redirect = 'http://127.0.0.1:9/cb' }) {
   const j = (path, init = {}) => fetch(base + path, { redirect: 'manual', ...init });
   const reg = await (await j('/api/auth/oauth2/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ redirect_uris: [redirect], client_name: 'Prueba MCP', application_type: 'native', token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], scope }) })).json();

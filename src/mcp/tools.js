@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { LIMITS, schemas } from './validate.js';
 
-const security = [{ type: 'oauth2', scopes: ['flashcardia'] }];
+const security = [{ type: 'oauth2', scopes: ['comodin'] }];
 const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data });
 const fail = (code, message) => ({ isError: true, content: [{ type: 'text', text: JSON.stringify({ error: code, message }) }], structuredContent: { error: code, message } });
 const cardRow = (r) => ({ ...r, examples: JSON.parse(r.examples) });
@@ -15,7 +15,7 @@ function cardInsert(db, deckId, c) {
 }
 
 export function buildServer(db, userId) {
-  const server = new McpServer({ name: 'flashcardia', version: '1.0.0' });
+  const server = new McpServer({ name: 'comodin', version: '1.0.0' });
   const tool = (name, title, description, readOnly, handler) => server.registerTool(name, {
     title, description, inputSchema: schemas[name],
     annotations: { readOnlyHint: readOnly, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -40,7 +40,7 @@ export function buildServer(db, userId) {
     return ok({ deck_id, cards: results.map(cardRow), limit, offset });
   });
 
-  tool('create_deck', 'Crear mazo', 'Create a new private deck, optionally with up to 50 cards. Supply the card content yourself; Flashcardia does not generate it.', false, async ({ title, tags, cards }) => {
+  tool('create_deck', 'Crear mazo', 'Create a new private deck, optionally with up to 50 cards. Supply the card content yourself; Comodín does not generate it.', false, async ({ title, tags, cards }) => {
     const owned = await db.prepare('SELECT COUNT(*) n FROM decks WHERE user_id=?').bind(userId).first();
     if (owned.n >= LIMITS.decksPerUser) return fail('deck_limit', `At most ${LIMITS.decksPerUser} decks per user`);
     const deckId = crypto.randomUUID();

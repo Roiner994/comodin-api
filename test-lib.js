@@ -16,7 +16,7 @@ async function login(email, password) {
   return result.body.token;
 }
 async function createTempUser() {
-  const email = `tmp-${Date.now()}-${Math.floor(Math.random() * 1e6)}@flashcardia.test`;
+  const email = `tmp-${Date.now()}-${Math.floor(Math.random() * 1e6)}@comodin.test`;
   const password = 'tmp-local-pass-1';
   const result = await api('/api/auth/sign-up/email', { json: { email, password, name: 'Test' } });
   if (!result.body.user?.id) throw new Error(`sign-up failed: ${result.status}`);

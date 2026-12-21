@@ -22,7 +22,7 @@ const q = (s) => `'${s.replace(/'/g, "''")}'`; // wrangler --command no admite p
 
 const cwd = fileURLToPath(new URL('..', import.meta.url));
 function d1(command) {
-  const out = execFileSync('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'flashcardia', remote ? '--remote' : '--local', '--json', '--command', command], {
+  const out = execFileSync('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'comodin', remote ? '--remote' : '--local', '--json', '--command', command], {
     cwd, encoding: 'utf8', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   return JSON.parse(out.slice(out.indexOf('[')));

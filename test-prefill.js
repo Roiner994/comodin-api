@@ -54,7 +54,7 @@ const setDaily = (provider, o) => sql(`INSERT INTO ai_provider_daily (day, provi
 
   process.env.TEST_WRANGLER_ENV_FILE = '/dev/null';
   await mock.start(3099);
-  const LOG = path.join(os.tmpdir(), `flashcardia-prefill-test-${process.pid}.log`);
+  const LOG = path.join(os.tmpdir(), `comodin-prefill-test-${process.pid}.log`);
   const env = { AI_MOCK_URL: MOCK, GROQ_API_KEY: 'srv-groq', OPENROUTER_API_KEY: 'srv-or', GEMINI_API_KEY: 'srv-gem', TOGETHER_API_KEY: 'srv-tg' };
   const child = await L.startApi(PORT, { ...env, PREFILL_WAI: '1' }, { args: ['--test-scheduled'], logFile: LOG });
   let child2 = null;
@@ -161,7 +161,7 @@ const setDaily = (provider, o) => sql(`INSERT INTO ai_provider_daily (day, provi
     L.check('A3-4 ai-report muestra hechas, pendientes y fallidas igual que la ruta', rep.prefill.done === pr.done && rep.prefill.pending === pr.pending && rep.prefill.failed === pr.failed && pr.done > 30, JSON.stringify([rep.prefill, pr]));
 
     // Interruptor
-    child2 = await L.startApi(3060, { ...env, PRESEED_ENABLED: '0' }, { args: ['--test-scheduled'], logFile: path.join(os.tmpdir(), `flashcardia-prefill2-${process.pid}.log`) });
+    child2 = await L.startApi(3060, { ...env, PRESEED_ENABLED: '0' }, { args: ['--test-scheduled'], logFile: path.join(os.tmpdir(), `comodin-prefill2-${process.pid}.log`) });
     await reset();
     const snap2 = JSON.stringify(rows("SELECT status, attempts FROM ai_prefill_words WHERE status <> 'pending'"));
     await fetch('http://127.0.0.1:3060/__scheduled?cron=*/15+*+*+*+*').then((r) => r.text());

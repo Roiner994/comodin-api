@@ -24,9 +24,9 @@ a{color:#e6e8eb}
 
 // `google`: solo se ofrece si la API tiene configurado el ingreso con Google (GOOGLE_CLIENT_ID).
 export function loginPage(appOrigin, { google = false } = {}) {
-  return shell('Ingresar a Flashcardia', `
-<h1>Ingresar a Flashcardia</h1>
-<p>Usa tu cuenta de Flashcardia para conectar tu asistente de IA.</p>
+  return shell('Ingresar a Comodín', `
+<h1>Ingresar a Comodín</h1>
+<p>Usa tu cuenta de Comodín para conectar tu asistente de IA.</p>
 <form id="f">
 <label for="email">Correo</label><input id="email" type="email" autocomplete="username" required>
 <label for="password">Contraseña</label><input id="password" type="password" autocomplete="current-password" required>
@@ -57,13 +57,13 @@ if(new URLSearchParams(location.search).get('error'))err.textContent='No se pudo
 }
 
 export function consentPage() {
-  return shell('Permitir acceso a Flashcardia', `
+  return shell('Permitir acceso a Comodín', `
 <h1>Permitir acceso</h1>
-<p><strong id="client">Una aplicación</strong> quiere conectarse a tu cuenta de Flashcardia.</p>
+<p><strong id="client">Una aplicación</strong> quiere conectarse a tu cuenta de Comodín.</p>
 <p class="small">Volverá a: <strong id="host"></strong></p>
 <p>Podrá:</p>
 <ul><li>Ver tus mazos y progreso</li><li>Crear mazos y tarjetas</li><li>Editar ejemplos y trucos de memoria</li></ul>
-<p class="small">No usa la IA de Flashcardia: la IA que uses con el conector escribe el contenido.</p>
+<p class="small">No usa la IA de Comodín: la IA que uses con el conector escribe el contenido.</p>
 <button id="ok">Permitir</button><button id="no" class="sec">Cancelar</button>
 <div class="err" id="err" role="alert"></div>`, `
 const q=new URLSearchParams(location.search),err=document.getElementById('err');
