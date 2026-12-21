@@ -11,7 +11,7 @@ async function signedLoginUrl(base) {
   const reg = await (await fetch(base + '/api/auth/oauth2/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ redirect_uris: [redirect], client_name: 'Prueba Google', application_type: 'native', token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] }) })).json();
   const challenge = b64u(crypto.createHash('sha256').update(b64u(crypto.randomBytes(32))).digest());
-  const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: redirect, scope: 'openid profile email offline_access flashcardia', state: 'abc', code_challenge: challenge, code_challenge_method: 'S256', resource: `${base}/mcp` });
+  const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: redirect, scope: 'openid profile email offline_access comodin', state: 'abc', code_challenge: challenge, code_challenge_method: 'S256', resource: `${base}/mcp` });
   const r = await fetch(`${base}/api/auth/oauth2/authorize?${q}`, { redirect: 'manual' });
   let loc = r.headers.get('location') || '';
   if (!loc && (r.headers.get('content-type') || '').includes('json')) loc = (await r.json()).url || '';

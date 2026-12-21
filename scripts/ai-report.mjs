@@ -14,7 +14,7 @@ const NEURONS = { in: 26.668, out: 204.805 }; // neuronas por 1.000 tokens (llam
 const since = new Date(Date.now() - (days - 1) * 86400000).toISOString().slice(0, 10);
 const command = `SELECT day, provider, kind, ok, fail, tokens_in, tokens_out FROM ai_provider_daily WHERE day >= '${since}' ORDER BY day DESC, provider, kind`;
 const d1 = (cmd) => JSON.parse((() => {
-  const out = execFileSync('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'flashcardia', remote ? '--remote' : '--local', '--json', '--command', cmd], {
+  const out = execFileSync('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'comodin', remote ? '--remote' : '--local', '--json', '--command', cmd], {
     encoding: 'utf8', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   return out.slice(out.indexOf('['));

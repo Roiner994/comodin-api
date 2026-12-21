@@ -8,7 +8,7 @@ const { pathToFileURL } = require('node:url');
 // Run Wrangler in an isolated project: it must not load this repo's env files
 // or disturb a developer's existing local D1 state.
 const root = __dirname;
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'flashcardia-t1-'));
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'comodin-t1-'));
 fs.copyFileSync(path.join(root, 'wrangler.toml'), path.join(temp, 'wrangler.toml'));
 fs.cpSync(path.join(root, 'migrations'), path.join(temp, 'migrations'), { recursive: true });
 fs.symlinkSync(path.join(root, 'node_modules'), path.join(temp, 'node_modules'), 'dir');
@@ -16,7 +16,7 @@ const run = args => execFileSync('npx', ['--no-install', 'wrangler', ...args], {
   cwd: temp, encoding: 'utf8', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false', XDG_CONFIG_HOME: temp },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
-const sql = command => JSON.parse(run(['d1', 'execute', 'flashcardia', '--local', '--command', command, '--json']));
+const sql = command => JSON.parse(run(['d1', 'execute', 'comodin', '--local', '--command', command, '--json']));
 const rows = command => sql(command)[0].results;
 const expected = {
   profiles: 'id current_streak longest_streak last_completed_date streak_shields_count updated_at full_name avatar_url username',
@@ -48,7 +48,7 @@ const expected = {
 
 (async () => {
   try {
-    run(['d1', 'migrations', 'apply', 'flashcardia', '--local']);
+    run(['d1', 'migrations', 'apply', 'comodin', '--local']);
     console.log('T1-1: migrations applied on empty D1');
     for (const [table, columns] of Object.entries(expected)) {
       assert.deepEqual(rows(`PRAGMA table_info(${table})`).map(c => c.name).sort(), columns.split(' ').sort(), table);

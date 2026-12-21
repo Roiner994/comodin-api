@@ -22,7 +22,7 @@ async function call(route, { method = 'POST', json, token, origin } = {}) {
 async function main() {
   const child = await startApi(port, vars);
   try {
-    const email = `t2-${randomUUID()}@flashcardia.test`, password = 'local-password-123', newPassword = 'new-local-password-456';
+    const email = `t2-${randomUUID()}@comodin.test`, password = 'local-password-123', newPassword = 'new-local-password-456';
     const signup = await call('/api/auth/sign-up/email', { json: { email, password, name: 'Prueba T2' }, origin: 'http://localhost:8083' });
     check('alta desde origen permitido', signup.status === 200 && signup.headers.get('access-control-allow-origin') === 'http://localhost:8083');
     if (!signup.body?.user?.id || !signup.body?.token) throw new Error(`alta falló: ${JSON.stringify(signup.body)}`);

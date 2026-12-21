@@ -19,7 +19,7 @@ async function main() {
   const ids = [];
   try {
     async function user() {
-      const r = await call('/api/auth/sign-up/email', { json: { email: `community-${randomUUID()}@flashcardia.test`, password: 'local-password-123', name: 'Community test' } });
+      const r = await call('/api/auth/sign-up/email', { json: { email: `community-${randomUUID()}@comodin.test`, password: 'local-password-123', name: 'Community test' } });
       if (!r.body?.token || !r.body?.user?.id) throw Error(`sign-up ${r.status}: ${JSON.stringify(r.body)}`);
       ids.push(r.body.user.id);
       return r.body;

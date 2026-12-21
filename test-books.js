@@ -7,8 +7,8 @@ const fs = require('fs');
 const path = require('path');
 
 const port = 3063, base = process.env.API_URL || `http://127.0.0.1:${port}`;
-const ADMIN_EMAIL = 'books-admin@flashcardia.test';
-const vars = { BETTER_AUTH_SECRET: 'local-dev-only-not-a-secret', BETTER_AUTH_URL: base, APP_ORIGINS: 'http://localhost:8083', ADMIN_EMAILS: ' Books-Admin@Flashcardia.test ,otro@x.test' };
+const ADMIN_EMAIL = 'books-admin@comodin.test';
+const vars = { BETTER_AUTH_SECRET: 'local-dev-only-not-a-secret', BETTER_AUTH_URL: base, APP_ORIGINS: 'http://localhost:8083', ADMIN_EMAILS: ' Books-Admin@Comodin.test ,otro@x.test' };
 process.env.TEST_WRANGLER_ENV_FILE = '/dev/null';
 const call = (route, options = {}) => L.api(route, { ...options, base });
 function sql(query, params = []) {
@@ -28,7 +28,7 @@ async function main() {
   const ids = [], bookIds = [];
   try {
     async function user(email) {
-      const e = email || `books-${randomUUID()}@flashcardia.test`;
+      const e = email || `books-${randomUUID()}@comodin.test`;
       let r = await call('/api/auth/sign-up/email', { json: { email: e, password: 'local-password-123', name: 'Books test' } });
       if (!r.body?.token) r = await call('/api/auth/sign-in/email', { json: { email: e, password: 'local-password-123' } });
       if (!r.body?.token || !r.body?.user?.id) throw Error(`sign-up ${r.status}: ${JSON.stringify(r.body)}`);
@@ -212,7 +212,7 @@ async function main() {
     L.check('L-10 Comunidad se ve sin sesión', commAnon.status === 200 && Array.isArray(commAnon.body));
   } finally {
     for (const id of bookIds) sql('DELETE FROM books WHERE id = ?', [id]);
-    sql("DELETE FROM books WHERE owner_id IN (SELECT id FROM \"user\" WHERE email LIKE 'books-%@flashcardia.test')");
+    sql("DELETE FROM books WHERE owner_id IN (SELECT id FROM \"user\" WHERE email LIKE 'books-%@comodin.test')");
     for (const id of ids) { try { sql('DELETE FROM "user" WHERE id = ?', [id]); } catch { /* no importa */ } }
     if (child) child.kill();
   }

@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const port = 3064, base = process.env.API_URL || `http://127.0.0.1:${port}`;
-const ADMIN = `store-admin-${randomUUID()}@flashcardia.test`;
+const ADMIN = `store-admin-${randomUUID()}@comodin.test`;
 const vars = { BETTER_AUTH_SECRET: 'local-dev-only-not-a-secret', BETTER_AUTH_URL: base, APP_ORIGINS: 'http://localhost:8083', ADMIN_EMAILS: ADMIN.toUpperCase() };
 process.env.TEST_WRANGLER_ENV_FILE = '/dev/null';
 const call = (route, options = {}) => L.api(route, { ...options, base });
@@ -29,7 +29,7 @@ async function main() {
   const ids = [];
   try {
     async function user(email) {
-      const e = email || `store-${randomUUID()}@flashcardia.test`;
+      const e = email || `store-${randomUUID()}@comodin.test`;
       let r = await call('/api/auth/sign-up/email', { json: { email: e, password: PASS, name: 'Store test' } });
       if (!r.body?.token) r = await call('/api/auth/sign-in/email', { json: { email: e, password: PASS } });
       if (!r.body?.token || !r.body?.user?.id) throw Error(`sign-up ${r.status}`);

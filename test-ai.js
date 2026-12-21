@@ -75,7 +75,7 @@ async function unit() {
   await unit();
   process.env.TEST_WRANGLER_ENV_FILE = '/dev/null';
   await mock.start(3099);
-  const LOG = path.join(os.tmpdir(), `flashcardia-ai-test-${process.pid}.log`);
+  const LOG = path.join(os.tmpdir(), `comodin-ai-test-${process.pid}.log`);
   const child = await L.startApi(PORT, {
     AI_MOCK_URL: MOCK, GROQ_API_KEY: 'srv-groq', OPENROUTER_API_KEY: 'srv-or', GEMINI_API_KEY: 'srv-gem', TOGETHER_API_KEY: 'srv-tg',
     DEFINE_DAILY_LIMIT: '3', TRANSLATE_DAILY_LIMIT: '3', PRONUNCIATION_DAILY_LIMIT: '1', CAPTURE_DAILY_LIMIT: '3', READING_DAILY_LIMIT: '3', ANON_DAILY_LIMIT: '2',
@@ -304,7 +304,7 @@ async function unit() {
     const dry = grantCli(['--email', E.email, '--amount', '10', '--json']);
     const dryOut = JSON.parse(dry.stdout || '{}');
     L.check('A4-5 sin --apply no escribe: saldo y registro intactos, dice el saldo que quedaría', dry.status === 0 && dryOut.applied === false && dryOut.before === 0 && dryOut.after === 10 && balanceOf(E.id) === 0 && ledgerOf(E.id).length === 0, dry.stdout + dry.stderr);
-    const nouser = grantCli(['--email', 'nadie-existe@flashcardia.test', '--amount', '5', '--apply']);
+    const nouser = grantCli(['--email', 'nadie-existe@comodin.test', '--amount', '5', '--apply']);
     L.check('A4-5 correo inexistente: sale con código 1 sin escribir', nouser.status === 1, `${nouser.status}`);
     const badAmount = grantCli(['--email', E.email, '--amount', '-3', '--apply']);
     L.check('A4-5 monto inválido: sale con código 1', badAmount.status === 1);

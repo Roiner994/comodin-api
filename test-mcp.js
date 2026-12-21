@@ -16,7 +16,7 @@ const rpc = (token, body, headers = {}) => fetch(`${BASE}/mcp`, { method: 'POST'
 
 (async () => {
   process.env.TEST_WRANGLER_ENV_FILE = '/dev/null';
-  execFileSync('npx', ['--no-install', 'wrangler', 'd1', 'migrations', 'apply', 'flashcardia', '--local'], { stdio: 'ignore', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+  execFileSync('npx', ['--no-install', 'wrangler', 'd1', 'migrations', 'apply', 'comodin', '--local'], { stdio: 'ignore', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
   const child = await L.startApi(PORT, { MCP_RATE_LIMIT: String(LIMIT) });
   try {
     const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client');
