@@ -6,8 +6,8 @@ compatibility_flags = ["nodejs_compat"]
 [[d1_databases]]
 binding = "DB"
 database_name = "comodin"
-# El coordinador crea la base en producción. En local no se usa este ID.
-database_id = "PENDIENTE-crear-con-wrangler-d1-create"
+# Base D1 de Comodín (creada 2026-12-21).
+database_id = "04b4330a-8d2e-4c0d-80d2-a7be5f64b9b6"
 preview_database_id = "local-comodin"
 migrations_dir = "migrations"
 
