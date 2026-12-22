@@ -37,6 +37,18 @@ async function signedLoginUrl(base) {
       body: JSON.stringify({ provider: 'google', callbackURL: here, oauth_query: login.search.slice(1).replace(/sig=[^&]+/, 'sig=alterada') }) });
     L.check('G-4 un pedido de acceso alterado se rechaza', bad.status === 400, String(bad.status));
 
+    // App nativa: ingreso por el navegador. Sin Origin (como en el teléfono), con expo-origin y vuelta a comodin://.
+    const nr = await fetch(base + '/api/auth/sign-in/social', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/json', 'expo-origin': 'comodin://' },
+      body: JSON.stringify({ provider: 'google', callbackURL: 'comodin://auth-callback' }) });
+    const nb = await nr.json().catch(() => ({}));
+    const nsc = nr.headers.get('set-cookie') || '';
+    L.check('G-6 la app nativa pide Google con vuelta a comodin:// y recibe la dirección de Google', nr.status === 200 && /accounts\.google\.com/.test(nb.url || ''), `${nr.status} ${JSON.stringify(nb).slice(0, 120)} ${nsc.slice(0, 80)}`);
+    const proxy = await fetch(`${base}/api/auth/expo-authorization-proxy?authorizationURL=${encodeURIComponent(nb.url || '')}`, { redirect: 'manual' });
+    L.check('G-7 el proxy del navegador lleva a Google', proxy.status >= 300 && proxy.status < 400 && /accounts\.google\.com/.test(proxy.headers.get('location') || ''), `${proxy.status} ${proxy.headers.get('location')}`);
+    const evil = await fetch(base + '/api/auth/sign-in/social', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/json', 'expo-origin': 'comodin://' },
+      body: JSON.stringify({ provider: 'google', callbackURL: 'otraapp://auth-callback' }) });
+    L.check('G-8 una vuelta a otro esquema se rechaza', evil.status === 403 || evil.status === 400, String(evil.status));
+
     off = await L.startApi(PORT_OFF, {}, { args: ['--inspector-port', '9362'] });
     const baseOff = `http://localhost:${PORT_OFF}`;
     const htmlOff = await (await fetch((await signedLoginUrl(baseOff)).href)).text();
