@@ -11,6 +11,7 @@ import ai from './routes/ai.js';
 import data from './routes/data.js';
 import media from './routes/media.js';
 import books from './routes/books.js';
+import google from './routes/google-web.js';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
 import { createAuth } from './auth.js';
 import { runPrefillBatch } from './services/ai/prefill.js';
@@ -21,6 +22,7 @@ app.use('/api/*', (c, next) => cors({
   origin: (origin) => (c.env.APP_ORIGINS || '').split(',').map((item) => item.trim()).includes(origin) ? origin : null,
   credentials: true, exposeHeaders: ['set-auth-token'], allowHeaders: ['Content-Type', 'Authorization', 'X-AI-Provider', 'X-AI-Key'],
 })(c, next));
+app.route('/api/google', google);
 app.route('/api/extension', extensionAuth);
 app.route('/api/account', account);
 app.route('/api', safety);
