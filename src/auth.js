@@ -24,7 +24,22 @@ function buildAuth(env) {
     session: { expiresIn: 604800, updateAge: 86400 },
     databaseHooks: { user: { create: { after: async (user) => {
       await env.DB.prepare('INSERT OR IGNORE INTO profiles (id, current_streak, longest_streak, streak_shields_count, full_name, avatar_url) VALUES (?,0,0,0,?,?)').bind(user.id, user.name || null, user.image || null).run();
-    } } } },
+    } } },
+      // Google con el mismo correo que una cuenta con contraseña: se une a esa cuenta (abajo, accountLinking).
+      // Como la app no verifica correos, alguien pudo registrar ese correo antes con su propia contraseña:
+      // al unir, Google prueba el correo, se borra la contraseña y se cierran las sesiones previas.
+      account: { create: { after: async (account) => {
+        if (account.providerId !== 'google') return;
+        const credential = await env.DB.prepare("SELECT id FROM account WHERE userId = ? AND providerId = 'credential'").bind(account.userId).first();
+        await env.DB.prepare('UPDATE user SET emailVerified = 1 WHERE id = ?').bind(account.userId).run();
+        if (!credential) return;
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM account WHERE userId = ? AND providerId = 'credential'").bind(account.userId),
+          env.DB.prepare('DELETE FROM session WHERE userId = ?').bind(account.userId),
+        ]);
+      } } },
+    },
+    account: { accountLinking: { enabled: true, trustedProviders: ['google'], requireLocalEmailVerified: false } },
     plugins: [bearer(), expo(), ...mcpAuthPlugins(env)],
     disabledPaths: ['/token'],
     advanced: { database: { generateId: () => crypto.randomUUID() } },
